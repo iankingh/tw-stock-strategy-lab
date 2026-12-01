@@ -1,14 +1,94 @@
 import * as calendar from './shared/trading-calendar.js';
 import { forecastClosePath } from './shared/forecast-model.js';
-import { computeTechnicalIndicators, applyBaselineRule } from './shared/indicators.js';
+import { computeTechnicalIndicators, applyBaselineRule, computePriceDelta, formatPriceDelta, scoreGranvilleRule, summarizeGranvillePoints, GRANVILLE_RULE_ORDER } from './shared/indicators.js';
 import { parseCSVToJSON } from './shared/data-parser.js';
 import { findPremarketRecord } from './shared/premarket.js';
+import { DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeTrackedStocksCSV, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
+import { BUILTIN_STOCK_NAMES, parseFinMindStockInfo, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
+import { exportStrategyScreenshot } from './shared/screenshot-card.js';
+import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary, evaluateContrarian8zz } from './shared/external-signals.js';
 
 // ==========================================
-// 1. 台灣日期與證交所交易日曆
+// 1. 台灣日期、交易日曆與安全儲存工具
 // ==========================================
 const FORECAST_SESSIONS = 44;
 const CALENDAR_UNAVAILABLE = '證交所日曆涵蓋的交易日不足，暫停產生模擬。';
+const STORAGE_KEYS = {
+  watchlist: 'tw_strategy_watchlist_v1',
+  customNames: 'tw_strategy_custom_names_v1',
+  stockDict: 'tw_strategy_finmind_dict_v1',
+  contrarian8zz: 'tw_strategy_8zz_v1'
+};
+const STOCK_DICT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getSafeStorage() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+      return localStorage;
+    }
+  } catch {}
+  return null;
+}
+
+function storageGet(key) {
+  const store = getSafeStorage();
+  if (!store) return null;
+  try {
+    return store.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key, value) {
+  const store = getSafeStorage();
+  if (!store) return false;
+  try {
+    store.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function storageRemove(key) {
+  const store = getSafeStorage();
+  if (!store) return false;
+  try {
+    if (typeof store.removeItem === 'function') store.removeItem(key);
+    else store.setItem(key, '');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeFilenamePart(value) {
+  return String(value ?? '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'stock';
+}
+
+function formatStockLabel(code, name) {
+  return name && name !== code ? `${code} ${name}` : String(code ?? '');
+}
+
+function formatStockFilePrefix(code, name) {
+  const safeCode = sanitizeFilenamePart(code);
+  const safeName = name && name !== code ? sanitizeFilenamePart(name) : '';
+  return safeName && safeName !== safeCode ? `${safeCode}_${safeName}` : safeCode;
+}
+
+function safeNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function queryAll(selector) {
+  return typeof document.querySelectorAll === 'function' ? document.querySelectorAll(selector) : [];
+}
 
 function todayInTaipei() {
   return calendar.taipeiClock().date;
@@ -105,70 +185,24 @@ const GRANVILLE_RULES_INFO = {
   }
 };
 
-const STOCK_PRESETS = {
-  '3481': {
-    code: '3481',
-    name: '群創',
-    enName: 'Innolux',
-    sector: '光電面板景氣循環股',
-    basePrice: 16.5,
-    peakPrice: 21.5,
-    dipPrice: 14.8
-  },
-  '2312': {
-    code: '2312',
-    name: '金寶',
-    enName: 'Kinpo Electronics',
-    sector: '電子代工 / AI 伺服器電源題材',
-    basePrice: 28.5,
-    peakPrice: 36.8,
-    dipPrice: 26.2
-  },
-  '3231': {
-    code: '3231',
-    name: '緯創',
-    enName: 'Wistron',
-    sector: 'AI 伺服器核心指標股',
-    basePrice: 102.0,
-    peakPrice: 128.0,
-    dipPrice: 95.0
-  },
-  '2330': {
-    code: '2330',
-    name: '台積電',
-    enName: 'TSMC',
-    sector: '晶圓代工龍頭 / 權值核心',
-    basePrice: 960.0,
-    peakPrice: 1160.0,
-    dipPrice: 915.0
-  },
-  '2317': {
-    code: '2317',
-    name: '鴻海',
-    enName: 'Foxconn',
-    sector: 'AI 伺服器機櫃 / 電子代工龍頭',
-    basePrice: 175.0,
-    peakPrice: 222.0,
-    dipPrice: 165.0
-  },
-  '2603': {
-    code: '2603',
-    name: '長榮',
-    enName: 'Evergreen Marine',
-    sector: '航運高股息景氣股',
-    basePrice: 188.0,
-    peakPrice: 242.0,
-    dipPrice: 176.0
-  }
+const FALLBACK_PRESETS = {
+  '3481': { code: '3481', name: '群創', enName: 'Innolux', sector: '光電面板景氣循環股', basePrice: 16.5, peakPrice: 21.5, dipPrice: 14.8 },
+  '2312': { code: '2312', name: '金寶', enName: 'Kinpo Electronics', sector: '電子代工 / AI 伺服器電源題材', basePrice: 28.5, peakPrice: 36.8, dipPrice: 26.2 },
+  '3231': { code: '3231', name: '緯創', enName: 'Wistron', sector: 'AI 伺服器核心指標股', basePrice: 102.0, peakPrice: 128.0, dipPrice: 95.0 },
+  '2330': { code: '2330', name: '台積電', enName: 'TSMC', sector: '晶圓代工龍頭 / 權值核心', basePrice: 960.0, peakPrice: 1160.0, dipPrice: 915.0 },
+  '2317': { code: '2317', name: '鴻海', enName: 'Foxconn', sector: 'AI 伺服器機櫃 / 電子代工龍頭', basePrice: 175.0, peakPrice: 222.0, dipPrice: 165.0 },
+  '2603': { code: '2603', name: '長榮', enName: 'Evergreen Marine', sector: '航運高股息景氣股', basePrice: 188.0, peakPrice: 242.0, dipPrice: 176.0 }
 };
 
-const TW_STOCK_NAME_DICT = {
-  '3481': '群創', '2409': '友達', '6116': '彩晶', '2312': '金寶',
-  '3231': '緯創', '2330': '台積電', '2317': '鴻海', '2382': '廣達',
-  '2454': '聯發科', '2603': '長榮', '2609': '陽明', '2615': '萬海',
-  '2303': '聯電', '2881': '富邦金', '2882': '國泰金', '2891': '中信金',
-  '0050': '元大台灣50', '0056': '元大高股息', '00878': '國泰永續高股息'
-};
+const initialTrackedEntries = (Array.isArray(DEFAULT_TRACKED_STOCKS) && DEFAULT_TRACKED_STOCKS.length
+  ? DEFAULT_TRACKED_STOCKS
+  : Object.values(FALLBACK_PRESETS)
+).map(entry => normalizeStockEntry(entry)).filter(Boolean);
+
+const STOCK_PRESETS = { ...FALLBACK_PRESETS };
+for (const entry of initialTrackedEntries) {
+  STOCK_PRESETS[entry.code] = { ...STOCK_PRESETS[entry.code], ...entry };
+}
 
 // ==========================================
 // 3. 全域應用程式狀態 (State)
@@ -176,11 +210,17 @@ const TW_STOCK_NAME_DICT = {
 const state = {
   selectedStockCode: 'TAIEX',
   stockNames: {},
+  dynamicStockDict: {},
+  stockDictLoading: false,
+  officialStocks: initialTrackedEntries.map(entry => ({ ...entry })),
+  officialCodeSet: new Set(['TAIEX', ...initialTrackedEntries.filter(e => e.enabled !== false).map(e => e.code)]),
+  watchlist: initialTrackedEntries.filter(e => e.enabled !== false).map(entry => ({ ...entry })),
+  hasCustomWatchlist: false,
   liveCandlesMap: {},
   manualPrices: { RECENT_FORECAST: {}, FULL_CYCLE: {} },
   quoteStatus: 'loading',
   quoteRequest: 0,
-  chartMode: 'RECENT_FORECAST', // 'RECENT_FORECAST' | 'FULL_CYCLE'
+  chartMode: 'RECENT_FORECAST',
   filters: {
     granville: true,
     bollinger: true,
@@ -193,7 +233,16 @@ const state = {
   hoveredIndex: null,
   selectedBarDate: null,
   premarket: null,
-
+  externalSignals: {
+    trump: null,
+    trumpStatus: 'idle',
+    txNight: null,
+    txStatus: 'idle'
+  },
+  contrarian8zz: {
+    enabled: false,
+    stance: 'neutral'
+  },
   chartData: [],
   currentBarIndex: 55
 };
@@ -214,8 +263,82 @@ const colors = {
   bbBand: '#60a5fa'
 };
 
+function initPersistedState() {
+  const savedNames = storageGet(STORAGE_KEYS.customNames);
+  if (savedNames) {
+    try {
+      const parsed = JSON.parse(savedNames);
+      if (parsed && typeof parsed === 'object') Object.assign(state.stockNames, parsed);
+    } catch {}
+  }
+
+  const savedDict = storageGet(STORAGE_KEYS.stockDict);
+  if (savedDict) {
+    try {
+      const parsed = JSON.parse(savedDict);
+      if (parsed?.dict && typeof parsed.dict === 'object') {
+        state.dynamicStockDict = parsed.dict;
+      }
+    } catch {}
+  }
+
+  const saved8zz = storageGet(STORAGE_KEYS.contrarian8zz);
+  if (saved8zz) {
+    try {
+      const parsed = JSON.parse(saved8zz);
+      if (parsed && typeof parsed === 'object') {
+        state.contrarian8zz = {
+          enabled: Boolean(parsed.enabled),
+          stance: typeof parsed.stance === 'string' ? parsed.stance : 'neutral'
+        };
+      }
+    } catch {}
+  }
+
+  const savedWatchlist = storageGet(STORAGE_KEYS.watchlist);
+  if (savedWatchlist !== null && savedWatchlist !== '') {
+    try {
+      const trimmed = savedWatchlist.trim();
+      if (trimmed === '[]') {
+        state.watchlist = [];
+        state.hasCustomWatchlist = true;
+      } else {
+        const entries = parseTrackedStocksText(trimmed).filter(item => item.code !== 'TAIEX');
+        if (entries.length) {
+          state.watchlist = entries;
+          state.hasCustomWatchlist = true;
+          for (const item of entries) {
+            if (item.name && item.name !== item.code) state.stockNames[item.code] = item.name;
+          }
+        }
+      }
+    } catch {}
+  }
+}
+
+initPersistedState();
+
 function isMarketIndex() {
   return state.selectedStockCode === 'TAIEX';
+}
+
+function isOfficialTrackedStock(code = state.selectedStockCode) {
+  return code === 'TAIEX' || state.officialCodeSet.has(code);
+}
+
+function isInWatchlist(code = state.selectedStockCode) {
+  return code === 'TAIEX' || state.watchlist.some(item => item.code === code && item.enabled !== false);
+}
+
+function getPresetsMap() {
+  const map = { ...STOCK_PRESETS };
+  for (const item of state.officialStocks) {
+    if (item?.code) map[item.code] = { ...map[item.code], ...item };
+  }
+  for (const item of state.watchlist) {
+    if (item?.code) map[item.code] = { ...map[item.code], ...item };
+  }
+  return map;
 }
 
 function displayLevel(value, currency = false) {
@@ -224,16 +347,392 @@ function displayLevel(value, currency = false) {
   return (currency ? '$' : '') + value.toFixed(2);
 }
 
-function getCurrentStock() {
-  const code = state.selectedStockCode;
-  if (code === 'TAIEX') return { code, name: '台灣加權指數', enName: '', sector: '' };
-  const preset = STOCK_PRESETS[code];
+function getStockMeta(code) {
+  if (code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '', isKnown: true };
+  const resolved = resolveStockMeta(code, {
+    customNames: state.stockNames,
+    presets: getPresetsMap(),
+    dynamicDict: state.dynamicStockDict
+  });
   return {
-    code,
-    name: state.stockNames[code] || preset?.name || TW_STOCK_NAME_DICT[code] || `台股 ${code}`,
-    enName: preset?.enName || '',
-    sector: preset?.sector || '台股觀測標的'
+    code: resolved?.code || code,
+    name: resolved?.name || BUILTIN_STOCK_NAMES?.[code] || code,
+    enName: resolved?.enName || '',
+    sector: resolved?.sector || '台股觀測標的',
+    isKnown: Boolean(resolved?.isKnown)
   };
+}
+
+function getCurrentStock() {
+  const meta = getStockMeta(state.selectedStockCode);
+  if (meta.code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '' };
+  return {
+    code: meta.code,
+    name: meta.name,
+    enName: meta.enName,
+    sector: meta.sector || '台股觀測標的'
+  };
+}
+
+function resolveStockSearchInput(rawInput) {
+  const text = String(rawInput ?? '').trim();
+  if (!text) return null;
+  if (/^(TAIEX|大盤|加權指數|台灣加權指數|臺股指數)$/i.test(text)) {
+    return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '' };
+  }
+
+  // 格式 1：「2454」、「00679B」、「2330.TW」、「2409 友達」
+  const codeFirst = /^([0-9]{4,6}[A-Za-z]?)(?:\.(?:TW|TWO))?(?:[\s\-—–:：,，]+(.+))?$/i.exec(text);
+  if (codeFirst) {
+    const code = codeFirst[1].toUpperCase();
+    const explicitName = codeFirst[2]?.trim();
+    const meta = getStockMeta(code);
+    return {
+      code,
+      name: explicitName || meta.name,
+      enName: meta.enName,
+      sector: meta.sector
+    };
+  }
+
+  // 格式 2：「友達 2409」、「聯發科 (2454)」
+  const nameFirst = /^(.+?)[\s(（]+([0-9]{4,6}[A-Za-z]?)(?:\.(?:TW|TWO))?[)）]?$/i.exec(text);
+  if (nameFirst) {
+    const code = nameFirst[2].toUpperCase();
+    const explicitName = nameFirst[1].trim();
+    const meta = getStockMeta(code);
+    return {
+      code,
+      name: explicitName || meta.name,
+      enName: meta.enName,
+      sector: meta.sector
+    };
+  }
+
+  // 格式 3：直接輸入中文股名或關鍵字（如「聯發科」、「元大台灣50」）
+  const suggestions = searchStockSuggestions(text, {
+    customNames: state.stockNames,
+    presets: getPresetsMap(),
+    dynamicDict: state.dynamicStockDict,
+    limit: 12
+  });
+  if (Array.isArray(suggestions) && suggestions.length > 0) {
+    const lower = text.toLowerCase();
+    const best = suggestions.find(item => item.name === text || item.name?.toLowerCase() === lower) || suggestions[0];
+    const meta = getStockMeta(best.code);
+    return {
+      code: best.code,
+      name: best.name || meta.name,
+      enName: meta.enName,
+      sector: best.sector || meta.sector
+    };
+  }
+
+  return null;
+}
+
+function updateStockSuggestions(query = '') {
+  const datalist = document.getElementById('stock-suggestions-list');
+  if (!datalist) return;
+  const trimmed = String(query ?? '').trim();
+  const suggestions = trimmed
+    ? searchStockSuggestions(trimmed, {
+        customNames: state.stockNames,
+        presets: getPresetsMap(),
+        dynamicDict: state.dynamicStockDict,
+        limit: 12
+      })
+    : [
+        ...state.watchlist.slice(0, 6).map(item => ({ code: item.code, name: item.name, sector: item.sector })),
+        ...searchStockSuggestions('00', {
+          customNames: state.stockNames,
+          presets: getPresetsMap(),
+          dynamicDict: state.dynamicStockDict,
+          limit: 6
+        })
+      ];
+  const seen = new Set();
+  const optionsHtml = [];
+  for (const item of suggestions || []) {
+    if (!item?.code || seen.has(item.code)) continue;
+    seen.add(item.code);
+    const label = formatStockLabel(item.code, item.name);
+    const sector = item.sector ? ` (${item.sector})` : '';
+    optionsHtml.push(`<option value="${escapeHtmlAttr(label)}">${escapeHtmlAttr(label + sector)}</option>`);
+  }
+  datalist.innerHTML = optionsHtml.join('');
+}
+
+function escapeHtmlAttr(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+// ==========================================
+// 3b. 觀察清單設定載入、管理與 FinMind 全表快取
+// ==========================================
+async function loadTrackedStocksConfig() {
+  if (typeof fetch !== 'function') return state.officialStocks;
+  try {
+    const response = await fetch('./data/tracked-stocks.json', { cache: 'no-cache' });
+    if (!response.ok) return state.officialStocks;
+    const text = await response.text();
+    const entries = parseTrackedStocksText(text).filter(item => item.code !== 'TAIEX');
+    if (entries.length) {
+      state.officialStocks = entries;
+      state.officialCodeSet = new Set(['TAIEX', ...entries.filter(e => e.enabled !== false).map(e => e.code)]);
+      for (const entry of entries) {
+        STOCK_PRESETS[entry.code] = { ...STOCK_PRESETS[entry.code], ...entry };
+      }
+      if (!state.hasCustomWatchlist) {
+        state.watchlist = entries.filter(e => e.enabled !== false).map(e => ({ ...e }));
+      }
+      renderPresetButtons();
+      renderWatchlistModal();
+      renderSummaryBanner();
+      renderPremarketSummary();
+      updateStockSuggestions();
+    }
+  } catch {}
+  return state.officialStocks;
+}
+
+async function loadFinMindStockDict() {
+  if (state.stockDictLoading || typeof fetch !== 'function') return state.dynamicStockDict;
+  const cachedRaw = storageGet(STORAGE_KEYS.stockDict);
+  if (cachedRaw) {
+    try {
+      const cached = JSON.parse(cachedRaw);
+      if (cached?.dict && typeof cached.dict === 'object' && Object.keys(cached.dict).length > 0) {
+        state.dynamicStockDict = cached.dict;
+        if (Date.now() - Number(cached.savedAt || 0) < STOCK_DICT_TTL_MS) {
+          return state.dynamicStockDict;
+        }
+      }
+    } catch {}
+  }
+
+  state.stockDictLoading = true;
+  try {
+    const params = new URLSearchParams({ dataset: 'TaiwanStockInfo' });
+    const response = await fetch(`https://api.finmindtrade.com/api/v4/data?${params}`, {
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined
+    });
+    if (!response.ok) return state.dynamicStockDict;
+    const payload = await response.json();
+    if (Array.isArray(payload?.data) && payload.data.length) {
+      const parsed = parseFinMindStockInfo(payload.data);
+      if (parsed && Object.keys(parsed).length > 0) {
+        state.dynamicStockDict = parsed;
+        storageSet(STORAGE_KEYS.stockDict, JSON.stringify({ savedAt: Date.now(), dict: parsed }));
+        renderPresetButtons();
+        renderSummaryBanner();
+        renderMainChartSVG();
+        updateStockSuggestions();
+      }
+    }
+  } catch {} finally {
+    state.stockDictLoading = false;
+  }
+  return state.dynamicStockDict;
+}
+
+function persistWatchlist() {
+  state.hasCustomWatchlist = true;
+  storageSet(STORAGE_KEYS.watchlist, serializeTrackedStocksJSON(state.watchlist));
+  storageSet(STORAGE_KEYS.customNames, JSON.stringify(state.stockNames));
+}
+
+function refreshWatchlistUI() {
+  renderPresetButtons();
+  renderWatchlistModal();
+  renderSummaryBanner();
+  renderPremarketSummary();
+  updateStockSuggestions();
+}
+
+function addWatchlistStock(rawCodeOrName, customName = '') {
+  const resolved = resolveStockSearchInput(rawCodeOrName);
+  if (!resolved) {
+    return { ok: false, message: '請輸入有效的台股代號或中文股名（如 2454、聯發科、0050）。' };
+  }
+  if (resolved.code === 'TAIEX') {
+    return { ok: false, message: '大盤（TAIEX）已固定保留於導覽列首項。' };
+  }
+  const trimmedCustom = String(customName ?? '').trim();
+  const finalName = trimmedCustom || resolved.name || resolved.code;
+  if (finalName && finalName !== resolved.code) {
+    state.stockNames[resolved.code] = finalName;
+  }
+
+  const existing = state.watchlist.find(item => item.code === resolved.code);
+  if (existing) {
+    existing.name = finalName;
+    existing.enabled = true;
+    persistWatchlist();
+    refreshWatchlistUI();
+    return { ok: true, code: resolved.code, name: finalName, updated: true };
+  }
+
+  const preset = STOCK_PRESETS[resolved.code];
+  const entry = normalizeStockEntry({
+    code: resolved.code,
+    name: finalName,
+    enName: resolved.enName || preset?.enName || '',
+    sector: resolved.sector || preset?.sector || '自選觀測標的',
+    startDate: preset?.startDate || todayInTaipei(),
+    enabled: true,
+    basePrice: preset?.basePrice ?? null,
+    peakPrice: preset?.peakPrice ?? null,
+    dipPrice: preset?.dipPrice ?? null
+  });
+  state.watchlist.push(entry);
+  persistWatchlist();
+  refreshWatchlistUI();
+  return { ok: true, code: resolved.code, name: finalName, updated: false };
+}
+
+function updateWatchlistStockName(code, newName) {
+  const target = state.watchlist.find(item => item.code === code);
+  const trimmed = String(newName ?? '').trim();
+  if (trimmed) {
+    state.stockNames[code] = trimmed;
+    if (target) target.name = trimmed;
+  } else {
+    delete state.stockNames[code];
+    const fallback = getStockMeta(code).name;
+    if (target) target.name = fallback;
+  }
+  persistWatchlist();
+  refreshWatchlistUI();
+  renderMainChartSVG();
+}
+
+function moveWatchlistStock(code, step) {
+  const idx = state.watchlist.findIndex(item => item.code === code);
+  const nextIdx = idx + step;
+  if (idx === -1 || nextIdx < 0 || nextIdx >= state.watchlist.length) return false;
+  const [moved] = state.watchlist.splice(idx, 1);
+  state.watchlist.splice(nextIdx, 0, moved);
+  persistWatchlist();
+  refreshWatchlistUI();
+  return true;
+}
+
+function removeWatchlistStock(code) {
+  const before = state.watchlist.length;
+  state.watchlist = state.watchlist.filter(item => item.code !== code);
+  if (state.watchlist.length === before) return false;
+  persistWatchlist();
+  refreshWatchlistUI();
+  return true;
+}
+
+function importWatchlistFromText(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { ok: false, message: '請提供 CSV 或 JSON 觀察清單內容。' };
+  let parsed = [];
+  try {
+    parsed = parseTrackedStocksText(raw).filter(item => item.code !== 'TAIEX');
+  } catch {
+    return { ok: false, message: '解析失敗，請檢查 CSV 表頭或 JSON 語法是否正確。' };
+  }
+  if (!parsed.length) {
+    return { ok: false, message: '未找到有效的股票代號，請確認格式（例如：2454,聯發科）。' };
+  }
+  state.watchlist = parsed.map(entry => {
+    const hasCustomLabel = entry.name && entry.name !== entry.code;
+    const resolvedName = hasCustomLabel ? entry.name : getStockMeta(entry.code).name;
+    if (resolvedName && resolvedName !== entry.code) {
+      state.stockNames[entry.code] = resolvedName;
+    }
+    return { ...entry, name: resolvedName, enabled: entry.enabled !== false };
+  });
+  persistWatchlist();
+  refreshWatchlistUI();
+  return { ok: true, count: state.watchlist.length };
+}
+
+function exportWatchlistFile(format) {
+  const isCsv = format === 'csv';
+  const body = isCsv
+    ? '\uFEFF' + serializeTrackedStocksCSV(state.watchlist).replace(/^\uFEFF/, '')
+    : serializeTrackedStocksJSON(state.watchlist);
+  const mime = isCsv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
+  const filename = isCsv ? 'tracked-stocks.csv' : 'tracked-stocks.json';
+  triggerBlobDownload(new Blob([body], { type: mime }), filename);
+  showToast(`已匯出觀察清單（${filename}）！`);
+}
+
+function resetWatchlistToDefault() {
+  state.hasCustomWatchlist = false;
+  state.stockNames = {};
+  storageRemove(STORAGE_KEYS.watchlist);
+  storageRemove(STORAGE_KEYS.customNames);
+  state.watchlist = state.officialStocks.filter(e => e.enabled !== false).map(entry => ({ ...entry }));
+  refreshWatchlistUI();
+  renderMainChartSVG();
+}
+
+function setWatchlistFeedback(message) {
+  const el = document.getElementById('watchlist-feedback');
+  if (!el) return;
+  el.hidden = !message;
+  el.textContent = message || '';
+}
+
+function openWatchlistModal() {
+  const modal = document.getElementById('watchlist-modal');
+  if (!modal) return;
+  setWatchlistFeedback('');
+  renderWatchlistModal();
+  modal.hidden = false;
+}
+
+function closeWatchlistModal() {
+  const modal = document.getElementById('watchlist-modal');
+  if (!modal) return;
+  modal.hidden = true;
+}
+
+function renderWatchlistModal() {
+  const listEl = document.getElementById('watchlist-items-list');
+  if (!listEl) return;
+  if (!state.watchlist.length) {
+    listEl.innerHTML = '<p class="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400">目前自訂清單為空（僅保留大盤 TAIEX）。可於上方新增股票，或點選「重設回預設清單」。</p>';
+    return;
+  }
+  listEl.innerHTML = state.watchlist
+    .map((item, idx) => {
+      const displayName = state.stockNames[item.code] || item.name || getStockMeta(item.code).name;
+      const officialBadge = state.officialCodeSet.has(item.code)
+        ? '<span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">預設排程</span>'
+        : '<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">自選</span>';
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs">
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <button type="button" data-stock="${escapeHtmlAttr(item.code)}"
+              class="shrink-0 rounded bg-slate-800 px-2 py-1 font-mono font-bold text-amber-300 hover:bg-slate-700">${escapeHtmlAttr(item.code)}</button>
+            <input type="text" value="${escapeHtmlAttr(displayName)}" data-watchlist-name="${escapeHtmlAttr(item.code)}"
+              aria-label="${escapeHtmlAttr(item.code)} 中文名稱"
+              class="min-w-[96px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100" />
+            ${officialBadge}
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-watchlist-move="-1" data-watchlist-code="${escapeHtmlAttr(item.code)}"
+              ${idx === 0 ? 'disabled' : ''} aria-label="上移 ${escapeHtmlAttr(item.code)}" class="chart-button px-2 text-xs">↑</button>
+            <button type="button" data-watchlist-move="1" data-watchlist-code="${escapeHtmlAttr(item.code)}"
+              ${idx === state.watchlist.length - 1 ? 'disabled' : ''} aria-label="下移 ${escapeHtmlAttr(item.code)}" class="chart-button px-2 text-xs">↓</button>
+            <button type="button" data-watchlist-remove="${escapeHtmlAttr(item.code)}"
+              aria-label="刪除 ${escapeHtmlAttr(item.code)}" class="chart-button border-rose-500/40 px-2 text-xs text-rose-300 hover:bg-rose-500/15">刪除</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 // ==========================================
@@ -330,12 +829,25 @@ function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbStdMult,
 
 function generateDemoDataset(code, maPeriod, bbStdMult, manualPrice) {
   const seedPrice = ((parseInt(code, 10) || 2330) % 85) + 18;
-  const latestIndex = code === 'TAIEX' ? state.liveCandlesMap.TAIEX?.at(-1)?.close : null;
-  const preset = STOCK_PRESETS[code] || (code === 'TAIEX'
-    ? (latestIndex
-        ? { basePrice: latestIndex * 0.9, peakPrice: latestIndex, dipPrice: latestIndex * 0.84 }
-        : { basePrice: 36000, peakPrice: 40500, dipPrice: 33500 })
-    : { basePrice: seedPrice, peakPrice: seedPrice * 1.24, dipPrice: seedPrice * 0.86 });
+  const liveClose = state.liveCandlesMap[code]?.at(-1)?.close;
+  const presetCandidate = getPresetsMap()[code];
+  const hasPresetRange = Number.isFinite(presetCandidate?.basePrice) && presetCandidate.basePrice > 0 &&
+    Number.isFinite(presetCandidate?.peakPrice) && presetCandidate.peakPrice > 0 &&
+    Number.isFinite(presetCandidate?.dipPrice) && presetCandidate.dipPrice > 0;
+
+  let preset;
+  if (code === 'TAIEX') {
+    preset = Number.isFinite(liveClose) && liveClose > 0
+      ? { basePrice: liveClose * 0.9, peakPrice: liveClose, dipPrice: liveClose * 0.84 }
+      : { basePrice: 36000, peakPrice: 40500, dipPrice: 33500 };
+  } else if (hasPresetRange) {
+    preset = presetCandidate;
+  } else if (Number.isFinite(liveClose) && liveClose > 0) {
+    preset = { basePrice: liveClose * 0.9, peakPrice: liveClose, dipPrice: liveClose * 0.84 };
+  } else {
+    preset = { basePrice: seedPrice, peakPrice: seedPrice * 1.24, dipPrice: seedPrice * 0.86 };
+  }
+
   const scale = manualPrice ? manualPrice / preset.peakPrice : 1;
   const basePrice = preset.basePrice * scale;
   const peakPrice = preset.peakPrice * scale;
@@ -448,7 +960,7 @@ function generateDemoDataset(code, maPeriod, bbStdMult, manualPrice) {
 }
 
 // ==========================================
-// 5. 取得並驗證 FinMind 歷史日 K
+// 5. 取得並驗證歷史日 K 與外部風向參考
 // ==========================================
 async function loadIndexBars() {
   const response = await fetch('data/taiex.json', { cache: 'no-cache', signal: AbortSignal.timeout(12000) });
@@ -515,6 +1027,152 @@ async function fetchRealTaiwanStockData(code) {
   rebuildAndRenderAll();
 }
 
+async function loadExternalSignals() {
+  if (typeof fetch !== 'function') return;
+  const timeoutSignal = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined);
+
+  state.externalSignals.trumpStatus = 'loading';
+  state.externalSignals.txStatus = 'loading';
+  renderExternalSignalsPanel();
+
+  const trumpTask = (async () => {
+    try {
+      const res = await fetch(EXTERNAL_SIGNAL_LINKS.trumpCodeReportJson, { signal: timeoutSignal() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const parsed = parseTrumpCodeReport(json);
+      state.externalSignals.trump = parsed;
+      state.externalSignals.trumpStatus = parsed ? 'ready' : 'unavailable';
+    } catch {
+      state.externalSignals.trumpStatus = 'unavailable';
+    }
+    renderExternalSignalsPanel();
+  })();
+
+  const txTask = (async () => {
+    try {
+      let summary = null;
+      try {
+        const res = await fetch(EXTERNAL_SIGNAL_LINKS.taifexOpenApi, { signal: timeoutSignal() });
+        if (res.ok) {
+          summary = parseTxNightSummary(await res.json());
+        }
+      } catch {}
+
+      if (!summary || !Number.isFinite(summary.close)) {
+        const startDate = calendar.shiftDate(todayInTaipei(), -10);
+        const params = new URLSearchParams({ dataset: 'TaiwanFuturesDaily', data_id: 'TX', start_date: startDate });
+        const fmRes = await fetch(`https://api.finmindtrade.com/api/v4/data?${params}`, { signal: timeoutSignal() });
+        if (fmRes.ok) {
+          const fmPayload = await fmRes.json();
+          summary = parseTxNightSummary(fmPayload?.data ?? fmPayload);
+        }
+      }
+
+      if (summary && Number.isFinite(summary.close)) {
+        state.externalSignals.txNight = summary;
+        state.externalSignals.txStatus = 'ready';
+      } else {
+        state.externalSignals.txStatus = 'unavailable';
+      }
+    } catch {
+      state.externalSignals.txStatus = 'unavailable';
+    }
+    renderExternalSignalsPanel();
+  })();
+
+  await Promise.allSettled([trumpTask, txTask]);
+}
+
+function setContrarian8zz(enabled, stance = state.contrarian8zz.stance) {
+  state.contrarian8zz = {
+    enabled: Boolean(enabled),
+    stance: stance || 'neutral'
+  };
+  storageSet(STORAGE_KEYS.contrarian8zz, JSON.stringify(state.contrarian8zz));
+  renderExternalSignalsPanel();
+}
+
+function renderExternalSignalsPanel() {
+  const trumpLink = document.getElementById('trump-code-link');
+  if (trumpLink && EXTERNAL_SIGNAL_LINKS?.trumpCode) trumpLink.href = EXTERNAL_SIGNAL_LINKS.trumpCode;
+  const txLink = document.getElementById('taifex-night-link');
+  if (txLink && EXTERNAL_SIGNAL_LINKS?.taifexNightQuote) txLink.href = EXTERNAL_SIGNAL_LINKS.taifexNightQuote;
+  const baniniLink = document.getElementById('banini-tracker-link');
+  if (baniniLink && EXTERNAL_SIGNAL_LINKS?.baniniTracker) baniniLink.href = EXTERNAL_SIGNAL_LINKS.baniniTracker;
+
+  // (a) Trump Code
+  const trumpSummaryEl = document.getElementById('trump-code-summary');
+  const trumpMetaEl = document.getElementById('trump-code-meta');
+  if (trumpSummaryEl && trumpMetaEl) {
+    const trump = state.externalSignals.trump;
+    if (trump && (trump.available || trump.summary || trump.direction)) {
+      const dir = trump.direction && trump.direction !== '尚無訊號' ? trump.direction : '';
+      const text = trump.summary || '公開訊號已更新';
+      trumpSummaryEl.textContent = dir && !text.includes(dir) ? `[${dir}] ${text}` : text;
+      const dateStr = trump.date || '';
+      const confLabel = trump.confidenceLabel && trump.confidenceLabel !== '—'
+        ? trump.confidenceLabel
+        : (trump.confidence != null ? String(trump.confidence) : '');
+      const confStr = confLabel ? ` · 信心指標 ${confLabel}` : '';
+      trumpMetaEl.textContent = dateStr ? `報表日期 ${dateStr}${confStr}` : confStr.replace(/^ · /, '');
+    } else if (state.externalSignals.trumpStatus === 'loading') {
+      trumpSummaryEl.textContent = '載入公開報表摘要中…';
+      trumpMetaEl.textContent = '';
+    } else {
+      trumpSummaryEl.textContent = '外部公開報表暫無即時摘要，可點右上角開啟公開觀測站檢視。';
+      trumpMetaEl.textContent = '來源：trumpcode.washinmura.jp';
+    }
+  }
+
+  // (b) 台股夜盤 TX 盤後
+  const txSummaryEl = document.getElementById('tx-night-summary');
+  const txMetaEl = document.getElementById('tx-night-meta');
+  if (txSummaryEl && txMetaEl) {
+    const tx = state.externalSignals.txNight;
+    if (tx && Number.isFinite(tx.close)) {
+      const closeFormatted = Number(tx.close).toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      const deltaFormatted = formatPriceDelta(tx.change, tx.changePct, { isIndex: true });
+      txSummaryEl.textContent = deltaFormatted !== '—'
+        ? `${tx.contract || 'TX'} 收盤 ${closeFormatted} 點　${deltaFormatted}`
+        : `${tx.contract || 'TX'} 收盤 ${closeFormatted} 點`;
+      txSummaryEl.style.color = dailyChangeColor(tx.changePct ?? tx.change ?? 0);
+      const sessionDate = tx.sessionDate || '';
+      const sourceLabel = tx.sourceLabel || '台指期盤後交易時段';
+      txMetaEl.textContent = sessionDate && !sourceLabel.includes(sessionDate)
+        ? `所屬交易日 ${sessionDate} · ${sourceLabel}`
+        : sourceLabel;
+    } else if (state.externalSignals.txStatus === 'loading') {
+      txSummaryEl.textContent = '載入台指期盤後參考中…';
+      txSummaryEl.style.color = '#e2e8f0';
+      txMetaEl.textContent = '';
+    } else {
+      txSummaryEl.textContent = '目前無快取盤後結算值，請點右上角期交所盤後即時行情查詢。';
+      txSummaryEl.style.color = '#cbd5e1';
+      txMetaEl.textContent = '台指期（TX）盤後時段 15:00–次日 05:00';
+    }
+  }
+
+  // (c) 8ZZ 反指標對作檢視
+  const toggleEl = document.getElementById('contrarian-8zz-toggle');
+  const stanceEl = document.getElementById('contrarian-8zz-stance');
+  const statusEl = document.getElementById('contrarian-8zz-status');
+  if (toggleEl) toggleEl.checked = Boolean(state.contrarian8zz.enabled);
+  if (stanceEl) stanceEl.value = state.contrarian8zz.stance || 'neutral';
+  if (statusEl) {
+    const result = evaluateContrarian8zz({
+      enabled: state.contrarian8zz.enabled,
+      stance: state.contrarian8zz.stance
+    });
+    const headline = result?.headline || result?.contrarianReading || '';
+    const summary = result?.summary || '';
+    statusEl.textContent = state.contrarian8zz.enabled && summary
+      ? `${headline} — ${summary}`
+      : headline;
+    statusEl.style.color = state.contrarian8zz.enabled ? '#fcd34d' : '#94a3b8';
+  }
+}
+
 // ==========================================
 // 6. 介面渲染與 SVG 圖表繪製核心
 // ==========================================
@@ -533,7 +1191,7 @@ function rebuildAndRenderAll() {
   const hasData = state.currentBarIndex !== -1;
   document.getElementById('manual-price-details').hidden = !hasData;
   document.getElementById('mobile-market-home').hidden = isMarketIndex();
-  for (const button of document.querySelectorAll('[data-download]')) {
+  for (const button of queryAll('[data-download], [data-screenshot]')) {
     button.disabled = !hasData;
   }
 
@@ -543,6 +1201,7 @@ function rebuildAndRenderAll() {
   renderSummaryBanner();
   document.getElementById('intraday-quote-link').hidden = state.chartMode === 'FULL_CYCLE';
   renderPremarketSummary();
+  renderExternalSignalsPanel();
   renderFilterButtons();
   renderChartDataSource();
   if (!state.chartData.some(bar => bar.date === state.selectedBarDate)) state.selectedBarDate = null;
@@ -560,13 +1219,13 @@ function renderChartDataSource() {
   const failure = state.quoteStatus === 'not-found' ? `查無可用的${provider}日 K` : `${provider}日 K 查詢失敗`;
   const badge = document.getElementById('status-badge-text');
   const source = document.getElementById('chart-data-source');
-  source.classList.remove('hidden', 'md:block');
+  source.classList?.remove?.('hidden', 'md:block');
 
   if (isDemo) {
     badge.textContent = '示範模式';
     const demoLabel = baseCandle?.isManuallyAdjusted ? '示範資料 · 已校正基準價' : '全圖為示範資料';
     source.textContent = baseCandle ? demoLabel : CALENDAR_UNAVAILABLE;
-    if (baseCandle && !baseCandle.isManuallyAdjusted) source.classList.add('hidden', 'md:block');
+    if (baseCandle && !baseCandle.isManuallyAdjusted) source.classList?.add?.('hidden', 'md:block');
     return;
   }
 
@@ -589,7 +1248,7 @@ function renderChartDataSource() {
   const historyLabel = cached ? `快取的 ${provider} 歷史日 K${unitLabel}` : `${provider} 歷史日 K${unitLabel}`;
   const manualLabel = baseCandle.source === 'manual' ? '，基準價已手動校正' : '';
   const hasForecast = state.chartData.at(-1).isForecast;
-  if (state.quoteStatus === 'ready' && !manualLabel && hasForecast) source.classList.add('hidden', 'md:block');
+  if (state.quoteStatus === 'ready' && !manualLabel && hasForecast) source.classList?.add?.('hidden', 'md:block');
   const forecastLabel = hasForecast
     ? '分隔線右側為未來情境模擬。'
     : getForecastUnavailableMessage();
@@ -625,18 +1284,49 @@ function getActiveCandle() {
   return state.chartData[state.currentBarIndex] || state.chartData[state.chartData.length - 1];
 }
 
+function getCandleDelta(candle) {
+  if (!candle) return { change: null, changePct: null };
+  if (Number.isFinite(candle.change) && Number.isFinite(candle.changePct)) {
+    return { change: candle.change, changePct: candle.changePct };
+  }
+  const prevBar = candle.index > 0 ? state.chartData[candle.index - 1] : null;
+  if (prevBar && Number.isFinite(prevBar.close)) {
+    return computePriceDelta(candle.close, prevBar.close);
+  }
+  if (Number.isFinite(candle.changePct) && candle.changePct > -100) {
+    const inferredPrev = candle.close / (1 + candle.changePct / 100);
+    return computePriceDelta(candle.close, inferredPrev);
+  }
+  return { change: null, changePct: null };
+}
+
+function formatCandleDelta(candle) {
+  const delta = getCandleDelta(candle);
+  return formatPriceDelta(delta.change, delta.changePct, { isIndex: isMarketIndex() });
+}
+
 function renderPresetButtons() {
   const container = document.getElementById('preset-buttons-container');
   if (!container) return;
-  container.innerHTML = [{ code: 'TAIEX', name: '大盤' }, ...Object.values(STOCK_PRESETS)]
+  const items = [
+    { code: 'TAIEX', name: '大盤' },
+    ...state.watchlist.filter(item => item.enabled !== false).map(item => ({
+      code: item.code,
+      name: state.stockNames[item.code] || item.name || getStockMeta(item.code).name
+    }))
+  ];
+  container.innerHTML = items
     .map((st) => {
       const isSelected = state.selectedStockCode === st.code;
-      return `<button
-        aria-pressed="${isSelected}" data-stock="${st.code}"
+      const label = st.code === 'TAIEX'
+        ? '大盤'
+        : (st.name && st.name !== st.code ? `${st.code} ${st.name}` : st.code);
+      return `<button type="button"
+        aria-pressed="${isSelected}" data-stock="${escapeHtmlAttr(st.code)}"
         class="px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
           isSelected ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
         }"
-      >${st.code === 'TAIEX' ? '大盤' : st.code + ' ' + st.name}</button>`;
+      >${escapeHtmlAttr(label)}</button>`;
     })
     .join('');
 }
@@ -644,7 +1334,7 @@ function renderPresetButtons() {
 function renderRuleJumpButtons() {
   const container = document.getElementById('rule-jump-buttons');
   if (!container) return;
-  const order = ['B1', 'B2', 'B3', 'B4', 'S1', 'S2', 'S3', 'S4'];
+  const order = Array.isArray(GRANVILLE_RULE_ORDER) ? GRANVILLE_RULE_ORDER : ['B1', 'B2', 'B3', 'B4', 'S1', 'S2', 'S3', 'S4'];
   container.innerHTML = order.map(ruleId => {
     const info = GRANVILLE_RULES_INFO[ruleId];
     const color = info.type === 'BUY' ? colors.upBorder : colors.downBorder;
@@ -672,25 +1362,34 @@ function findRecordedClose(rows, today, code) {
     const price = Number(row.actual_close);
     if (row.stock_id !== code || !/^\d{4}-\d{2}-\d{2}$/.test(row.trade_date) || row.trade_date > today ||
         !Number.isFinite(price) || price <= 0 || (latest && row.trade_date <= latest.date)) continue;
-    const previous = Number(row.previous_close);
-    latest = { price, date: row.trade_date, source: '每日收盤紀錄', changePct: changeFromPrevious(price, previous) };
+    const previous = safeNumber(row.previous_close);
+    const delta = computePriceDelta(price, previous);
+    latest = {
+      price,
+      date: row.trade_date,
+      source: '每日收盤紀錄',
+      change: delta.change,
+      changePct: delta.changePct
+    };
   }
   return latest;
-}
-
-function changeFromPrevious(price, previous) {
-  return Number.isFinite(previous) && previous > 0 ? (price / previous - 1) * 100 : null;
 }
 
 function latestCloseForStock(today) {
   const history = state.liveCandlesMap[state.selectedStockCode] ?? [];
   const last = history.findLast(bar => bar.date.replaceAll('/', '-') <= today);
-  let latest = last ? {
-    date: last.date.replaceAll('/', '-'),
-    price: last.close,
-    changePct: changeFromPrevious(last.close, history[history.indexOf(last) - 1]?.close),
-    source: isMarketIndex() ? '證交所日 K' : 'FinMind 日 K'
-  } : null;
+  let latest = null;
+  if (last) {
+    const prevClose = safeNumber(history[history.indexOf(last) - 1]?.close);
+    const delta = computePriceDelta(last.close, prevClose);
+    latest = {
+      date: last.date.replaceAll('/', '-'),
+      price: last.close,
+      change: delta.change,
+      changePct: delta.changePct,
+      source: isMarketIndex() ? '證交所日 K' : 'FinMind 日 K'
+    };
+  }
   const recorded = state.premarket?.code === state.selectedStockCode ? state.premarket.close : null;
   if (recorded && recorded.date <= today && (!latest || recorded.date > latest.date)) latest = recorded;
   return latest;
@@ -700,21 +1399,29 @@ async function loadPremarket(code) {
   const date = todayInTaipei();
   const closed = calendar.isTradingDate(date) === false;
   const cachedClose = state.premarket?.code === code ? state.premarket.close : null;
-  const request = { code, date, status: closed ? 'closed' : 'loading', record: null, close: cachedClose };
+  const request = {
+    code,
+    date,
+    status: closed ? 'closed' : 'loading',
+    record: null,
+    previousClose: null,
+    delta: { change: null, changePct: null },
+    close: cachedClose
+  };
   state.premarket = request;
   renderPremarketSummary();
 
   try {
     const month = date.slice(0, 7);
     const cache = new Map();
-    const fetchMonth = async month => {
-      const response = await fetch(`data/daily-price-tracking/${month}.csv`, {
+    const fetchMonth = async monthKey => {
+      const response = await fetch(`data/daily-price-tracking/${monthKey}.csv`, {
         cache: 'no-cache',
         signal: AbortSignal.timeout(8000)
       });
       if (response.status === 404) return [];
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return parseCSVToJSON(await response.text(), month);
+      return parseCSVToJSON(await response.text(), monthKey);
     };
     const fetchRecords = key => {
       if (!cache.has(key)) cache.set(key, fetchMonth(key));
@@ -722,6 +1429,11 @@ async function loadPremarket(code) {
     };
     const rows = await fetchRecords(month);
     request.record = closed ? null : findPremarketRecord(rows, date, code);
+    if (request.record) {
+      const rawRow = rows.find(r => r.trade_date === date && r.stock_id === code);
+      request.previousClose = safeNumber(rawRow?.previous_close);
+      request.delta = computePriceDelta(request.record.price, request.previousClose);
+    }
     const close = findRecordedClose(rows, date, code);
     if (close && (!request.close || close.date >= request.close.date)) request.close = close;
     if (!request.close) {
@@ -754,6 +1466,18 @@ function renderPremarketSummary() {
   status.hidden = Boolean(record);
   if (record) {
     document.getElementById('premarket-price').textContent = displayLevel(record.price, true);
+    const delta = request?.delta?.change != null
+      ? request.delta
+      : computePriceDelta(record.price, safeNumber(request?.previousClose));
+    const deltaText = formatPriceDelta(delta.change, delta.changePct, { isIndex: isMarketIndex() });
+    const deltaEl = document.getElementById('premarket-delta');
+    const deltaWrap = document.getElementById('premarket-delta-wrap');
+    if (deltaEl) {
+      deltaEl.textContent = deltaText;
+      deltaEl.style.color = dailyChangeColor(delta.changePct ?? (record.direction === '漲' ? 1 : record.direction === '跌' ? -1 : 0));
+    }
+    if (deltaWrap) deltaWrap.hidden = deltaText === '—';
+
     const direction = document.getElementById('premarket-direction');
     direction.textContent = record.direction;
     direction.style.color = dailyChangeColor(record.direction === '漲' ? 1 : record.direction === '跌' ? -1 : 0);
@@ -761,34 +1485,77 @@ function renderPremarketSummary() {
     time.dateTime = `${date}T${record.time}+08:00`;
     time.textContent = `${record.time} 記錄（台灣）`;
   } else {
+    const reqStatus = request?.status ?? 'loading';
+    if (reqStatus !== 'loading' && reqStatus !== 'closed' && !isOfficialTrackedStock(state.selectedStockCode)) {
+      status.textContent = '自選觀測標的（非固定排程發布 CSV；右側預測區顯示即時模型推算）';
+      return;
+    }
     const messages = {
       loading: '讀取今日盤前紀錄…',
       ready: calendar.taipeiClock().hour >= 9 ? '今日盤前已截止，缺少當日預測' : '今日尚無盤前預測',
       error: '盤前紀錄讀取失敗，請重新整理',
       closed: '今日休市'
     };
-    status.textContent = messages[request?.status ?? 'loading'];
+    status.textContent = messages[reqStatus];
   }
 }
 
 function renderSummaryBanner() {
   const stock = getCurrentStock();
   const base = state.chartData[state.currentBarIndex];
-  const title = isMarketIndex() ? '台灣加權指數（TAIEX）' : `${stock.code} ${stock.name}`;
+  const hasDistinctName = stock.name && stock.name !== stock.code;
+  const title = isMarketIndex() ? '台灣加權指數（TAIEX）' : (hasDistinctName ? `${stock.code} ${stock.name}` : stock.code);
   document.getElementById('mobile-stock-title').textContent = title;
 
   document.getElementById('stock-sector-badge').textContent = stock.sector;
   document.getElementById('stock-title').textContent = title;
   document.getElementById('stock-en-name').textContent = stock.enName;
-  const latest = state.chartMode === 'FULL_CYCLE'
-    ? (base && { price: base.close, date: base.date.replaceAll('/', '-'), changePct: base.changePct, source: '全週期示範' })
-    : latestCloseForStock(todayInTaipei());
+
+  const addBtn = document.getElementById('add-current-stock-btn');
+  if (addBtn) {
+    const canQuickAdd = !isMarketIndex() && !isInWatchlist(stock.code);
+    addBtn.hidden = !canQuickAdd;
+    if (canQuickAdd) addBtn.textContent = `＋將 ${stock.code} 加入觀察`;
+  }
+
+  let latest;
+  if (state.chartMode === 'FULL_CYCLE') {
+    if (base) {
+      const baseDelta = getCandleDelta(base);
+      latest = {
+        price: base.close,
+        date: base.date.replaceAll('/', '-'),
+        change: baseDelta.change,
+        changePct: baseDelta.changePct ?? base.changePct,
+        source: '全週期示範'
+      };
+    } else {
+      latest = null;
+    }
+  } else {
+    latest = latestCloseForStock(todayInTaipei());
+  }
+
   const priceLabel = state.chartMode === 'FULL_CYCLE' ? '示範基準價' : '最新收盤';
   document.getElementById('today-price-label').textContent = latest ? `${priceLabel}（${latest.date}）` : priceLabel;
 
   const priceEl = document.getElementById('stock-current-price');
   priceEl.textContent = latest ? displayLevel(latest.price, true) : '—';
   priceEl.style.color = dailyChangeColor(latest?.changePct);
+
+  const changeEl = document.getElementById('stock-price-change');
+  if (changeEl) {
+    const resolvedDelta = latest?.change != null
+      ? { change: latest.change, changePct: latest.changePct }
+      : (latest && Number.isFinite(latest.changePct) && latest.changePct > -100
+          ? computePriceDelta(latest.price, latest.price / (1 + latest.changePct / 100))
+          : { change: null, changePct: null });
+    changeEl.textContent = latest
+      ? formatPriceDelta(resolvedDelta.change, resolvedDelta.changePct, { isIndex: isMarketIndex() })
+      : '—';
+    changeEl.style.color = dailyChangeColor(resolvedDelta.changePct ?? latest?.changePct);
+  }
+
   document.getElementById('stock-close-source').textContent = latest?.source ?? '';
 
   document.getElementById('ma20-label-title').textContent = `生命線 MA${state.maPeriod}`;
@@ -818,17 +1585,20 @@ function renderMainChartSVG() {
   const navigation = document.getElementById('chart-navigation');
   navigation.hidden = !activeCandle;
   if (activeCandle) {
-    navigation.querySelector('[data-day-step="-1"]').disabled = activeCandle.index === 0;
-    navigation.querySelector('[data-day-step="1"]').disabled = activeCandle.index === chartData.length - 1;
+    const prevBtn = navigation.querySelector?.('[data-day-step="-1"]');
+    const nextBtn = navigation.querySelector?.('[data-day-step="1"]');
+    if (prevBtn) prevBtn.disabled = activeCandle.index === 0;
+    if (nextBtn) nextBtn.disabled = activeCandle.index === chartData.length - 1;
   }
   if (!activeCandle) {
-    hud.replaceChildren();
-    svgEl.replaceChildren();
+    hud.replaceChildren?.();
+    svgEl.replaceChildren?.();
     return;
   }
   const badgeStyle = activeCandle.isForecast
     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
     : 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+  const activeDeltaText = formatCandleDelta(activeCandle);
 
   hud.innerHTML = `
     <div class="flex flex-wrap items-center gap-2.5">
@@ -840,7 +1610,7 @@ function renderMainChartSVG() {
       <span>開 <strong class="text-slate-200">${displayLevel(activeCandle.open)}</strong></span>
       <span>高 <strong class="text-slate-200">${displayLevel(activeCandle.high)}</strong></span>
       <span>低 <strong class="text-slate-200">${displayLevel(activeCandle.low)}</strong></span>
-      <span>收 <strong style="color:${dailyChangeColor(activeCandle.changePct)}">${displayLevel(activeCandle.close)} (${formatPercent(activeCandle.changePct)})</strong></span>
+      <span>收 <strong style="color:${dailyChangeColor(activeCandle.changePct)}">${displayLevel(activeCandle.close)}</strong> <strong class="font-mono" style="color:${dailyChangeColor(activeCandle.changePct)}">${activeDeltaText}</strong></span>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       ${state.selectedBarDate ? '<span class="text-amber-300">已鎖定日期</span>' : ''}
@@ -852,10 +1622,11 @@ function renderMainChartSVG() {
     </div>
   `;
 
-  hud.querySelector('[data-stock-heading]').textContent = `${stock.code} (${stock.name})`;
+  const stockHeading = hud.querySelector?.('[data-stock-heading]');
+  if (stockHeading) stockHeading.textContent = stock.name && stock.name !== stock.code ? `${stock.code} (${stock.name})` : stock.code;
 
   // SVG 座標尺寸計算
-  const width = Math.max(240, svgEl.clientWidth);
+  const width = Math.max(240, svgEl.clientWidth || 1000);
   const compact = width < 580;
   const mainHeight = compact ? 225 : 355;
   const macdHeight = state.filters.macd ? (compact ? 86 : 116) : 0;
@@ -868,7 +1639,7 @@ function renderMainChartSVG() {
   const plotWidth = width - padLeft - padRight;
   const plotHeight = mainHeight - padTop - padBottom;
 
-  svgEl.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
+  svgEl.setAttribute?.('viewBox', `0 0 ${width} ${totalHeight}`);
 
   let minPrice = Infinity;
   let maxPrice = -Infinity;
@@ -1020,7 +1791,7 @@ function renderMainChartSVG() {
     </g>`);
   });
 
-  // 葛蘭碧八大買賣點標籤
+  // 葛蘭碧八大買賣點標籤（附價位資訊）
   if (state.filters.granville) {
     const labels = [];
     const signals = chartData.filter(bar => GRANVILLE_RULES_INFO[bar.rule]);
@@ -1030,22 +1801,27 @@ function renderMainChartSVG() {
       const x = getX(bar.index);
       const anchorY = getY(isBuy ? bar.low : bar.high);
       const offset = isBuy ? 1 : -1;
-      const labelX = Math.min(width - padRight - 15, Math.max(padLeft + 15, x));
+      const priceText = isMarketIndex()
+        ? Math.round(bar.close).toLocaleString('zh-TW')
+        : bar.close.toFixed(compact ? 1 : 2);
+      const markerText = compact ? `${bar.rule} ${priceText}` : `${bar.rule} ${priceText}`;
+      const boxWidth = Math.max(46, Math.round(markerText.length * 6.3 + 12));
+      const labelX = Math.min(width - padRight - boxWidth / 2 - 2, Math.max(padLeft + boxWidth / 2 + 2, x));
       const color = bar.index === activeCandle.index ? '#fbbf24' : isBuy ? colors.upBorder : colors.downBorder;
-      const labelY = [17, 37, 57].map(distance => anchorY + offset * distance).find(y =>
+      const labelY = [18, 38, 58, 78].map(distance => anchorY + offset * distance).find(y =>
         y >= 32 && y <= mainHeight - 12 &&
-        !labels.some(label => Math.abs(label.x - labelX) < 32 && Math.abs(label.y - y) < 18)
+        !labels.some(label => Math.abs(label.x - labelX) < (label.w + boxWidth) / 2 + 6 && Math.abs(label.y - y) < 19)
       );
       if (labelY === undefined) {
-        svgParts.push(`<circle data-bar-index="${bar.index}" cx="${x}" cy="${anchorY}" r="4" fill="${color}" class="cursor-pointer" />`);
+        svgParts.push(`<circle data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" cx="${x}" cy="${anchorY}" r="4" fill="${color}" class="cursor-pointer" />`);
         continue;
       }
-      labels.push({ x: labelX, y: labelY });
+      labels.push({ x: labelX, y: labelY, w: boxWidth });
       svgParts.push(`
-        <g data-bar-index="${bar.index}" class="cursor-pointer">
+        <g data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" class="cursor-pointer">
           <line x1="${x}" y1="${anchorY}" x2="${labelX}" y2="${labelY}" stroke="${color}" />
-          <rect x="${labelX - 14}" y="${labelY - 8}" width="28" height="16" rx="4" fill="#0f172a" stroke="${color}" />
-          <text x="${labelX}" y="${labelY + 4}" fill="#f8fafc" font-size="11" font-family="monospace" text-anchor="middle">${bar.rule}</text>
+          <rect x="${labelX - boxWidth / 2}" y="${labelY - 9}" width="${boxWidth}" height="18" rx="4" fill="#0f172a" stroke="${color}" />
+          <text x="${labelX}" y="${labelY + 4}" fill="#f8fafc" font-size="10.5" font-family="monospace" text-anchor="middle">${markerText}</text>
         </g>
       `);
     }
@@ -1123,11 +1899,13 @@ function renderRightSidebar() {
     dateLabel.textContent = '';
     scoreEl.textContent = '—';
     scoreEl.className = 'text-xl font-mono font-bold text-slate-400';
-    items.replaceChildren();
+    items.replaceChildren?.();
     return;
   }
 
-  dateLabel.textContent = `${c.dateWithDay || c.date}　${getCandleSourceLabel(c)}　收盤 ${displayLevel(c.close)}${isMarketIndex() ? '' : ' 元'}`;
+  const candleDeltaText = formatCandleDelta(c);
+  const deltaSuffix = candleDeltaText !== '—' ? `（${candleDeltaText}）` : '';
+  dateLabel.textContent = `${c.dateWithDay || c.date}　${getCandleSourceLabel(c)}　收盤 ${displayLevel(c.close)}${isMarketIndex() ? '' : ' 元'}${deltaSuffix}`;
 
   const unavailable = { status: 'UNAVAILABLE', title: '資料不足', detail: `至少需要 ${state.maPeriod} 筆日 K。` };
   const bbStatus = c.isSqueeze === null ? unavailable : {
@@ -1165,8 +1943,7 @@ function renderRightSidebar() {
   if (granvilleStatus.status === 'FAIL') score -= 18;
   if (macdStatus.status === 'PASS') score += 12;
   if (macdStatus.status === 'FAIL') score -= 20;
-  if (c.rule === 'B2' || c.rule === 'B3' || c.rule === 'B1') score += 15;
-  if (c.rule === 'S4') score -= 12;
+  score += scoreGranvilleRule(c.rule);
   score = Math.min(98, Math.max(25, score));
 
   scoreEl.className = `text-xl font-mono font-bold ${score >= 75 ? 'text-emerald-400' : score >= 55 ? 'text-amber-400' : 'text-rose-400'}`;
@@ -1212,37 +1989,68 @@ function renderScenarioCards() {
     return;
   }
 
+  const baseClose = state.chartData[state.currentBarIndex]?.close;
   const points = future.filter(bar => bar.rule && (demo || bar.isPresetScenario));
   const period = document.createElement('p');
   period.className = 'text-slate-400';
   period.textContent = `${future[0].date} ～ ${future.at(-1).date}`;
-  container.innerHTML = points.map(bar => `
-    <button type="button" data-select-bar="${bar.index}" aria-pressed="false"
-      class="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-left hover:border-amber-400">
-      <span><span class="font-semibold text-slate-100">${GRANVILLE_RULES_INFO[bar.rule].shortLabel}</span>
-      <span class="block font-mono text-slate-400">${bar.date}</span></span>
-      <strong class="font-mono text-amber-300">${displayLevel(bar.close, true)}</strong>
-    </button>`
-  ).join('');
+  container.innerHTML = points.map(bar => {
+    const delta = Number.isFinite(baseClose) ? computePriceDelta(bar.close, baseClose) : getCandleDelta(bar);
+    const deltaText = formatPriceDelta(delta.change, delta.changePct, { isIndex: isMarketIndex() });
+    return `
+      <button type="button" data-select-bar="${bar.index}" aria-pressed="false"
+        class="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-left hover:border-amber-400">
+        <span><span class="font-semibold text-slate-100">${GRANVILLE_RULES_INFO[bar.rule].shortLabel}</span>
+        <span class="block font-mono text-slate-400">${bar.date}</span></span>
+        <span class="text-right">
+          <strong class="block font-mono text-amber-300">${displayLevel(bar.close, true)}</strong>
+          <span class="block font-mono text-[11px]" style="color:${dailyChangeColor(delta.changePct)}">${deltaText}</span>
+        </span>
+      </button>`;
+  }).join('');
   if (!points.length) container.textContent = '這段期間沒有情境點';
-  container.prepend(period);
+  container.prepend?.(period);
+}
+
+function getGranvilleSummaryPoints() {
+  if (!state.chartData.length || state.currentBarIndex < 0) return [];
+  return summarizeGranvillePoints(state.chartData, state.currentBarIndex, state.maPeriod, state.bbStd) || [];
 }
 
 function renderBottomMatrix() {
   const grid = document.getElementById('granville-matrix-grid');
   if (!grid) return;
-  grid.innerHTML = Object.values(GRANVILLE_RULES_INFO)
-    .map((rule) => {
+  const points = getGranvilleSummaryPoints();
+  const pointByRule = new Map(points.map(pt => [pt.id || pt.ruleId || pt.rule, pt]));
+  const order = Array.isArray(GRANVILLE_RULE_ORDER) ? GRANVILLE_RULE_ORDER : Object.keys(GRANVILLE_RULES_INFO);
+
+  grid.innerHTML = order
+    .map((ruleId) => {
+      const rule = GRANVILLE_RULES_INFO[ruleId];
       const isBuy = rule.type === 'BUY';
+      const pt = pointByRule.get(ruleId);
+      const hasPrice = pt && Number.isFinite(pt.price);
+      const statusBadgeClass = pt?.status === 'historical'
+        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        : pt?.status === 'scenario'
+          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+          : 'bg-slate-800 text-slate-300 border-slate-700';
+      const statusText = pt ? `${pt.statusLabel || '基準參考價'} ${pt.date || ''}`.trim() : '載入日 K 後計算';
+      const priceText = hasPrice ? displayLevel(pt.price, true) : '—';
+
       return `
         <button type="button" data-rule-jump="${rule.id}" aria-pressed="false"
           class="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left hover:border-slate-600">
           <div>
-            <div class="flex items-center justify-between mb-1.5">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
               <span class="text-xs font-mono font-bold px-2 py-0.5 rounded" style="background-color:${isBuy ? colors.upBg : colors.downBg}; color:${isBuy ? colors.up : colors.down}">
                 ${rule.shortLabel}
               </span>
               <span class="text-slate-500 text-xs">➔</span>
+            </div>
+            <div class="mb-2 flex flex-wrap items-baseline justify-between gap-1 rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
+              <span class="rounded border px-1.5 py-0.5 text-[10px] font-medium ${statusBadgeClass}">${statusText}</span>
+              <strong class="font-mono text-sm text-amber-300">${priceText}</strong>
             </div>
             <p class="text-xs font-semibold text-slate-200">${rule.name}</p>
             <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">${rule.granvilleDesc}</p>
@@ -1257,32 +2065,48 @@ function renderBottomMatrix() {
 }
 
 // ==========================================
-// 7. 互動控制與檔案匯出
+// 7. 互動控制、檔案匯出與策略圖卡截圖
 // ==========================================
 function showToast(message) {
   const toast = document.getElementById('toast-notification');
   const text = document.getElementById('toast-text');
+  if (!toast || !text) return;
   text.textContent = message;
-  toast.classList.remove('hidden');
+  toast.classList?.remove?.('hidden');
   setTimeout(() => {
-    toast.classList.add('hidden');
+    toast.classList?.add?.('hidden');
   }, 3200);
 }
 
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function setStockControls(open) {
-  document.getElementById('stock-controls').dataset.open = String(open);
-  document.getElementById('stock-controls-toggle').setAttribute('aria-expanded', String(open));
+  const controls = document.getElementById('stock-controls');
+  if (controls?.dataset) controls.dataset.open = String(open);
+  document.getElementById('stock-controls-toggle')?.setAttribute?.('aria-expanded', String(open));
 }
 
 function selectStock(code, name) {
-  if (name) state.stockNames[code] = name;
+  if (name && name !== code) state.stockNames[code] = name;
   state.selectedStockCode = code;
   state.chartMode = 'RECENT_FORECAST';
   state.selectedBarDate = null;
   state.hoveredIndex = null;
+  closeWatchlistModal();
   const toggle = document.getElementById('stock-controls-toggle');
   const returningHome = document.activeElement?.id === 'mobile-market-home';
-  if (toggle.offsetWidth && (returningHome || document.getElementById('stock-controls').contains(document.activeElement))) toggle.focus();
+  if (toggle?.offsetWidth && (returningHome || document.getElementById('stock-controls')?.contains?.(document.activeElement))) {
+    toggle.focus?.();
+  }
   setStockControls(false);
   setRuleStatus('');
   loadPremarket(code);
@@ -1296,7 +2120,7 @@ function renderModeButtons() {
     const button = document.getElementById(id);
     const active = state.chartMode === mode;
     button.className = `min-h-8 px-3 rounded text-sm font-semibold ${active ? activeClass : inactiveClass}`;
-    button.setAttribute('aria-pressed', String(active));
+    button.setAttribute?.('aria-pressed', String(active));
   }
 }
 
@@ -1314,13 +2138,16 @@ function renderFilterButtons() {
   const layers = { granville: 'granville', bollinger: 'bollinger', macd: 'macd', priceAction: 'pa' };
   for (const [key, id] of Object.entries(layers)) {
     const button = document.getElementById(`filter-btn-${id}`);
-    button.setAttribute('aria-pressed', String(state.filters[key]));
+    button.setAttribute?.('aria-pressed', String(state.filters[key]));
     button.className = `chart-button ${state.filters[key] ? 'bg-slate-800 font-semibold' : 'text-slate-400'}`;
   }
   const showSeasonLine = state.filters.showMA60 && (state.maPeriod !== 60 || !state.filters.granville);
-  document.querySelector('[data-legend="granville"]').hidden = !state.filters.granville;
-  document.querySelector('[data-legend="ma60"]').hidden = !showSeasonLine;
-  document.querySelector('[data-legend="bollinger"]').hidden = !state.filters.bollinger;
+  const granvilleLegend = document.querySelector?.('[data-legend="granville"]');
+  const ma60Legend = document.querySelector?.('[data-legend="ma60"]');
+  const bbLegend = document.querySelector?.('[data-legend="bollinger"]');
+  if (granvilleLegend) granvilleLegend.hidden = !state.filters.granville;
+  if (ma60Legend) ma60Legend.hidden = !showSeasonLine;
+  if (bbLegend) bbLegend.hidden = !state.filters.bollinger;
 }
 
 function toggleFilter(key) {
@@ -1337,11 +2164,11 @@ function setRuleStatus(message) {
 
 function renderChartSelection() {
   const selected = state.chartData.find(bar => bar.date === state.selectedBarDate);
-  for (const el of document.querySelectorAll('[data-select-bar]')) {
-    el.setAttribute('aria-pressed', String(selected?.index === Number(el.dataset.selectBar)));
+  for (const el of queryAll('[data-select-bar]')) {
+    el.setAttribute?.('aria-pressed', String(selected?.index === Number(el.dataset.selectBar)));
   }
-  for (const el of document.querySelectorAll('[data-rule-jump]')) {
-    el.setAttribute('aria-pressed', String(selected?.rule === el.dataset.ruleJump));
+  for (const el of queryAll('[data-rule-jump]')) {
+    el.setAttribute?.('aria-pressed', String(selected?.rule === el.dataset.ruleJump));
   }
   const active = getActiveCandle();
   document.getElementById('chart-selection-status').textContent = active
@@ -1352,11 +2179,20 @@ function renderChartSelection() {
 }
 
 function selectRule(ruleId, barIndex) {
-  const targetBar = barIndex === undefined
-    ? state.chartData.find(bar => bar.rule === ruleId)
-    : state.chartData[barIndex];
+  let targetBar;
+  if (barIndex !== undefined && barIndex !== null) {
+    targetBar = state.chartData[barIndex];
+  } else {
+    // 優先定位離基準日最近一次的歷史觸發點，無歷史點才跳往最近預測情境點
+    targetBar = state.chartData.findLast(bar => !bar.isForecast && bar.index <= state.currentBarIndex && bar.rule === ruleId)
+      || state.chartData.find(bar => bar.isForecast && bar.rule === ruleId);
+  }
   if (targetBar?.rule !== ruleId) {
-    setRuleStatus(`此圖沒有 ${ruleId} 訊號。`);
+    const refPt = getGranvilleSummaryPoints().find(pt => (pt.id || pt.ruleId || pt.rule) === ruleId);
+    const refHint = refPt && Number.isFinite(refPt.price)
+      ? `（基準日 ${refPt.date} 理論參考價 ${displayLevel(refPt.price, true)}）`
+      : '';
+    setRuleStatus(`此圖沒有 ${ruleId} 訊號${refHint}。`);
     return;
   }
   focusBarIndex(targetBar.index, true);
@@ -1370,8 +2206,8 @@ function focusBarIndex(idx, jump = false) {
   state.hoveredIndex = null;
   renderChartSelection();
   if (jump) {
-    document.getElementById('chart-top-hud').scrollIntoView({ block: 'nearest' });
-    document.getElementById('main-strategy-svg').focus({ preventScroll: true });
+    document.getElementById('chart-top-hud')?.scrollIntoView?.({ block: 'nearest' });
+    document.getElementById('main-strategy-svg')?.focus?.({ preventScroll: true });
   }
 }
 
@@ -1395,42 +2231,41 @@ function updateIndicatorParams() {
   rebuildAndRenderAll();
 }
 
-// 下載 CSV 圖表資料
+// 下載 CSV 圖表資料（含漲跌差額與漲跌幅 %）
 function exportChartDataCSV() {
   if (!state.chartData.length) return;
   const stock = getCurrentStock();
   const levels = isMarketIndex() ? ['開盤指數(點)', '最高指數(點)', '最低指數(點)', '收盤指數(點)'] : ['開盤價', '最高價', '最低價', '收盤價'];
-  const headers = ['日期(YYYY/MM/DD)', '區間類型', ...levels, '漲跌幅(%)', state.maPeriod === 60 ? 'MA60（選定週期）' : `MA${state.maPeriod}`, 'MA60', '布林上軌', '布林下軌', '乖離率(%)', 'MACD(DIF)', 'MACD(DEA)', '葛蘭碧買賣點', '關鍵K線(PA)'];
-  const rows = state.chartData.map((d) => [
-    d.date,
-    getCandleSourceLabel(d),
-    d.open,
-    d.high,
-    d.low,
-    d.close,
-    d.changePct,
-    d.ma20,
-    d.ma60,
-    d.bbUpper,
-    d.bbLower,
-    d.bias20,
-    d.dif,
-    d.dea,
-    d.rule || '',
-    d.paPattern || ''
-  ]);
+  const changeColName = isMarketIndex() ? '漲跌點數' : '漲跌價差';
+  const headers = ['日期(YYYY/MM/DD)', '區間類型', ...levels, changeColName, '漲跌幅(%)', state.maPeriod === 60 ? 'MA60（選定週期）' : `MA${state.maPeriod}`, 'MA60', '布林上軌', '布林下軌', '乖離率(%)', 'MACD(DIF)', 'MACD(DEA)', '葛蘭碧買賣點', '關鍵K線(PA)'];
+  const rows = state.chartData.map((d) => {
+    const delta = getCandleDelta(d);
+    return [
+      d.date,
+      getCandleSourceLabel(d),
+      d.open,
+      d.high,
+      d.low,
+      d.close,
+      delta.change ?? 0,
+      d.changePct,
+      d.ma20,
+      d.ma60,
+      d.bbUpper,
+      d.bbLower,
+      d.bias20,
+      d.dif,
+      d.dea,
+      d.rule || '',
+      d.paPattern || ''
+    ];
+  });
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${stock.code}_${stock.name}_葛蘭碧2個月預測報表.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  showToast(`已匯出 ${stock.code} ${stock.name} 完整 CSV 報表！`);
+  const filePrefix = formatStockFilePrefix(stock.code, stock.name);
+  triggerBlobDownload(blob, `${filePrefix}_葛蘭碧2個月預測報表.csv`);
+  showToast(`已匯出 ${formatStockLabel(stock.code, stock.name)} 完整 CSV 報表！`);
 }
 
 // 下載 JSON 策略資料
@@ -1456,18 +2291,125 @@ function exportStrategyJSON() {
       ma60Current: base.ma60
     },
     parameters: { maPeriod: state.maPeriod, bollingerStd: state.bbStd },
+    granvillePoints: getGranvilleSummaryPoints(),
     chartData: state.chartData.map((bar) => ({ ...bar, sourceLabel: getCandleSourceLabel(bar) }))
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${stock.code}_strategy_report.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const safeCode = sanitizeFilenamePart(stock.code);
+  triggerBlobDownload(blob, `${safeCode}_strategy_report.json`);
   showToast(`已匯出 ${stock.code} JSON 策略診斷報告！`);
+}
+
+function buildScreenshotPayload() {
+  const base = state.chartData[state.currentBarIndex];
+  if (!base) return null;
+  const stock = getCurrentStock();
+  const clock = calendar.taipeiClock();
+  const latest = state.chartMode === 'FULL_CYCLE'
+    ? {
+        price: base.close,
+        date: base.date.replaceAll('/', '-'),
+        ...getCandleDelta(base),
+        source: '全週期示範'
+      }
+    : (latestCloseForStock(todayInTaipei()) || {
+        price: base.close,
+        date: base.date.replaceAll('/', '-'),
+        ...getCandleDelta(base),
+        source: getCandleSourceLabel(base)
+      });
+
+  const deltaText = formatPriceDelta(latest.change, latest.changePct, { isIndex: isMarketIndex() });
+  const summaryPoints = getGranvilleSummaryPoints().map(pt => {
+    const id = pt.id || pt.ruleId || pt.rule;
+    const info = GRANVILLE_RULES_INFO[id] || {};
+    return {
+      ...pt,
+      id,
+      ruleId: id,
+      shortLabel: info.shortLabel || id,
+      name: info.name || id,
+      type: info.type || (String(id).startsWith('B') ? 'BUY' : 'SELL'),
+      priceFormatted: displayLevel(pt.price, true)
+    };
+  });
+
+  const premarketRecord = state.premarket?.code === stock.code ? state.premarket.record : null;
+  const premarketDelta = premarketRecord
+    ? formatPriceDelta(state.premarket.delta?.change, state.premarket.delta?.changePct, { isIndex: isMarketIndex() })
+    : null;
+
+  const contrarianInfo = state.contrarian8zz.enabled
+    ? evaluateContrarian8zz({ enabled: true, stance: state.contrarian8zz.stance })
+    : null;
+
+  const filePrefix = formatStockFilePrefix(stock.code, stock.name);
+
+  return {
+    svgElement: document.getElementById('main-strategy-svg'),
+    bars: state.chartData,
+    currentBarIndex: state.currentBarIndex,
+    stock: {
+      ...stock,
+      isIndex: isMarketIndex(),
+      unit: isMarketIndex() ? '點' : '元'
+    },
+    code: stock.code,
+    name: stock.name,
+    isIndex: isMarketIndex(),
+    closePrice: latest.price,
+    priceFormatted: displayLevel(latest.price, true),
+    change: latest.change,
+    changePct: latest.changePct,
+    deltaFormatted: deltaText,
+    closeDate: latest.date,
+    closeSource: latest.source,
+    maPeriod: state.maPeriod,
+    bbStd: state.bbStd,
+    maValue: base.ma20,
+    biasPct: base.bias20,
+    maFormatted: displayLevel(base.ma20),
+    premarket: premarketRecord
+      ? {
+          ...premarketRecord,
+          priceFormatted: displayLevel(premarketRecord.price, true),
+          deltaFormatted: premarketDelta
+        }
+      : null,
+    capturedAt: clock.timestamp,
+    taipeiTimestamp: clock.timestamp,
+    granvillePoints: summaryPoints,
+    contrarian8zz: contrarianInfo,
+    contrarianNote: contrarianInfo
+      ? (contrarianInfo.screenshotTag || contrarianInfo.contrarianReading || contrarianInfo.headline || '')
+      : '',
+    filename: `${filePrefix}_葛蘭碧策略圖卡_${clock.date}.png`
+  };
+}
+
+async function triggerStrategyScreenshot(mode = 'download') {
+  const payload = buildScreenshotPayload();
+  if (!payload) return null;
+  try {
+    const result = await exportStrategyScreenshot(payload, {
+      mode,
+      action: mode,
+      copy: mode === 'copy',
+      filename: payload.filename,
+      document,
+      URL
+    });
+    const label = formatStockLabel(payload.code, payload.name);
+    if (mode === 'copy' && result?.copied) {
+      showToast(`已複製 ${label} 策略圖卡至剪貼簿！`);
+    } else {
+      showToast(`已匯出 ${label} 策略圖卡（含八大買賣點）！`);
+    }
+    return result;
+  } catch {
+    showToast('截圖產生失敗，請稍後再試或改用桌面瀏覽器。');
+    return null;
+  }
 }
 
 // ==========================================
@@ -1475,10 +2417,41 @@ function exportStrategyJSON() {
 // ==========================================
 window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', event => {
-    const button = event.target.closest('button');
+    const modal = document.getElementById('watchlist-modal');
+    if (modal && !modal.hidden && event.target === modal) {
+      closeWatchlistModal();
+      return;
+    }
+
+    const button = event.target.closest?.('button');
     if (!button || button.disabled) return;
     const data = button.dataset;
-    if (data.stock) selectStock(data.stock);
+
+    if (button.id === 'open-watchlist-btn') openWatchlistModal();
+    else if (button.id === 'close-watchlist-btn') closeWatchlistModal();
+    else if (button.id === 'add-current-stock-btn') {
+      const stock = getCurrentStock();
+      const res = addWatchlistStock(stock.code, stock.name);
+      if (res.ok) showToast(`已將 ${formatStockLabel(res.code, res.name)} 加入觀察清單！`);
+    } else if (data.watchlistMove && data.watchlistCode) {
+      moveWatchlistStock(data.watchlistCode, Number(data.watchlistMove));
+    } else if (data.watchlistRemove) {
+      removeWatchlistStock(data.watchlistRemove);
+      setWatchlistFeedback(`已從觀察清單移除 ${data.watchlistRemove}。`);
+    } else if (data.watchlistAction === 'export-csv') {
+      exportWatchlistFile('csv');
+    } else if (data.watchlistAction === 'export-json') {
+      exportWatchlistFile('json');
+    } else if (data.watchlistAction === 'reset') {
+      resetWatchlistToDefault();
+      setWatchlistFeedback('已重設回預設觀察清單（data/tracked-stocks.json）。');
+      showToast('已重設回預設觀察清單！');
+    } else if (data.watchlistAction === 'import-text') {
+      const textarea = document.getElementById('watchlist-import-textarea');
+      const result = importWatchlistFromText(textarea?.value ?? '');
+      setWatchlistFeedback(result.ok ? `成功匯入 ${result.count} 檔觀察標的！` : result.message);
+      if (result.ok && textarea) textarea.value = '';
+    } else if (data.stock) selectStock(data.stock);
     else if (data.mode) setChartMode(data.mode);
     else if (data.filter) toggleFilter(data.filter);
     else if (data.dayStep) moveChartSelection(Number(data.dayStep));
@@ -1487,13 +2460,35 @@ window.addEventListener('DOMContentLoaded', () => {
     else if ('resetSelection' in data) resetChartSelection();
     else if (data.download === 'csv') exportChartDataCSV();
     else if (data.download === 'json') exportStrategyJSON();
+    else if (data.screenshot) triggerStrategyScreenshot(data.screenshot);
   });
+
+  document.addEventListener('change', event => {
+    const target = event.target;
+    if (target?.dataset?.watchlistName) {
+      updateWatchlistStockName(target.dataset.watchlistName, target.value);
+      setWatchlistFeedback(`已更新 ${target.dataset.watchlistName} 名稱。`);
+    } else if (target?.id === 'contrarian-8zz-toggle' || target?.id === 'contrarian-8zz-stance') {
+      const toggle = document.getElementById('contrarian-8zz-toggle');
+      const stance = document.getElementById('contrarian-8zz-stance');
+      setContrarian8zz(Boolean(toggle?.checked), stance?.value || 'neutral');
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      const modal = document.getElementById('watchlist-modal');
+      if (modal && !modal.hidden) closeWatchlistModal();
+    }
+  });
+
   for (const id of ['select-ma-period', 'select-bb-std']) {
-    document.getElementById(id).addEventListener('change', updateIndicatorParams);
+    document.getElementById(id)?.addEventListener?.('change', updateIndicatorParams);
   }
+
   const svgEl = document.getElementById('main-strategy-svg');
   function barIndexAtPointer(event) {
-    const marker = event.target.closest('[data-bar-index]');
+    const marker = event.target.closest?.('[data-bar-index]');
     if (marker) return Number(marker.dataset.barIndex);
     const bounds = svgEl.getBoundingClientRect();
     const width = svgEl.viewBox.baseVal.width;
@@ -1523,39 +2518,76 @@ window.addEventListener('DOMContentLoaded', () => {
     else moveChartSelection(event.key === 'ArrowLeft' ? -1 : 1);
   });
   let chartWidth = 0;
-  new ResizeObserver(([entry]) => {
-    const width = entry.contentRect.width;
-    if (width === chartWidth) return;
-    chartWidth = width;
-    if (width) renderMainChartSVG();
-  }).observe(svgEl.parentElement);
+  if (typeof ResizeObserver !== 'undefined' && svgEl.parentElement) {
+    new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width === chartWidth) return;
+      chartWidth = width;
+      if (width) renderMainChartSVG();
+    }).observe(svgEl.parentElement);
+  }
 
   const stockToggle = document.getElementById('stock-controls-toggle');
-  stockToggle.addEventListener('click', () => setStockControls(stockToggle.getAttribute('aria-expanded') !== 'true'));
+  stockToggle?.addEventListener?.('click', () => setStockControls(stockToggle.getAttribute('aria-expanded') !== 'true'));
   window.addEventListener('focus', () => {
     if (state.chartMode === 'RECENT_FORECAST') loadPremarket(state.selectedStockCode);
   });
 
-  // 綁定台股搜尋表單
-  document.getElementById('stock-search-form').addEventListener('submit', (e) => {
+  // 綁定台股搜尋表單（支援股票代號、代號＋股名、直接輸入中文股名）
+  const searchInput = document.getElementById('custom-stock-input');
+  document.getElementById('stock-search-form')?.addEventListener?.('submit', (e) => {
     e.preventDefault();
-    const input = document.getElementById('custom-stock-input');
-    const [rawCode, ...name] = input.value.trim().split(/\s+/);
-    const code = rawCode.replace(/\.(TW|TWO)$/i, '').toUpperCase();
-    if (!/^\d{4,6}[A-Z]?$/.test(code)) {
-      input.setCustomValidity('請輸入有效的台股代號，例如 2330 或 00878。');
-      input.reportValidity();
+    const resolved = resolveStockSearchInput(searchInput.value);
+    if (!resolved) {
+      searchInput.setCustomValidity('請輸入有效的台股代號或中文股名，例如 2454、0050 或 聯發科。');
+      searchInput.reportValidity();
       return;
     }
-    selectStock(code, name.join(' '));
-    input.value = '';
+    selectStock(resolved.code, resolved.name);
+    searchInput.value = '';
+    updateStockSuggestions('');
   });
-  document.getElementById('custom-stock-input').addEventListener('input', (event) => {
+  searchInput?.addEventListener?.('input', (event) => {
     event.target.setCustomValidity('');
+    updateStockSuggestions(event.target.value);
+  });
+  searchInput?.addEventListener?.('focus', (event) => {
+    updateStockSuggestions(event.target.value);
+  });
+
+  // 綁定觀察清單新增表單與檔案匯入
+  const wlCodeInput = document.getElementById('watchlist-add-code');
+  const wlNameInput = document.getElementById('watchlist-add-name');
+  wlCodeInput?.addEventListener?.('input', () => {
+    updateStockSuggestions(wlCodeInput.value);
+  });
+  document.getElementById('watchlist-add-form')?.addEventListener?.('submit', (event) => {
+    event.preventDefault();
+    const result = addWatchlistStock(wlCodeInput?.value ?? '', wlNameInput?.value ?? '');
+    setWatchlistFeedback(result.ok
+      ? `已${result.updated ? '更新' : '新增'} ${formatStockLabel(result.code, result.name)}！`
+      : result.message);
+    if (result.ok) {
+      if (wlCodeInput) wlCodeInput.value = '';
+      if (wlNameInput) wlNameInput.value = '';
+    }
+  });
+  document.getElementById('watchlist-import-file')?.addEventListener?.('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = importWatchlistFromText(text);
+      setWatchlistFeedback(result.ok ? `已從 ${file.name} 匯入 ${result.count} 檔標的！` : result.message);
+      if (result.ok) showToast(`成功匯入 ${result.count} 檔觀察股票！`);
+    } catch {
+      setWatchlistFeedback('讀取檔案失敗，請確認檔案編碼為 UTF-8。');
+    }
+    event.target.value = '';
   });
 
   // 綁定手動校正基準價表單
-  document.getElementById('manual-price-form').addEventListener('submit', (event) => {
+  document.getElementById('manual-price-form')?.addEventListener?.('submit', (event) => {
     event.preventDefault();
     const input = document.getElementById('manual-price-input');
     const price = Number(Number(input.value).toFixed(2));
@@ -1567,9 +2599,13 @@ window.addEventListener('DOMContentLoaded', () => {
     setRuleStatus('');
     rebuildAndRenderAll();
     document.getElementById('manual-price-details').open = false;
-    document.querySelector('#manual-price-details summary').focus();
+    document.querySelector?.('#manual-price-details summary')?.focus?.();
     showToast(`基準價已校正為 ${displayLevel(price, true)}。`);
   });
 
+  updateStockSuggestions('');
+  loadTrackedStocksConfig();
+  loadFinMindStockDict();
+  loadExternalSignals();
   selectStock(state.selectedStockCode);
 });

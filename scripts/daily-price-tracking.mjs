@@ -8,8 +8,9 @@ import { forecastGaps, readEdition, saveEdition } from './published-paths.mjs';
 import { direction } from '../shared/daily-model.js';
 import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '../shared/forecast-model.js';
 import { MonthlyRecords } from './price-tracking-records.mjs';
+import { activeTrackedCodesForDate } from '../shared/tracked-stocks.js';
 import {
-  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, symbols, taipeiClock
+  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, symbols, taipeiClock, trackedStocksConfig
 } from './price-tracking-market.mjs';
 
 import { validDate } from '../shared/trading-calendar.js';
@@ -17,9 +18,12 @@ import { validDate } from '../shared/trading-calendar.js';
 export { onTimeForecast, validDate };
 
 const recordsDirectory = fileURLToPath(new URL('../data/daily-price-tracking', import.meta.url));
-const indexStart = await readStart();
-export function trackingSymbols(date, start = indexStart) {
-  return start && date >= start ? [...symbols, 'TAIEX'] : symbols;
+const recordedIndexStart = await readStart();
+const indexStart = recordedIndexStart || trackedStocksConfig.taiex?.startDate || null;
+export function trackingSymbols(date, start = indexStart, config = trackedStocksConfig) {
+  const stockDate = date && date < firstPathDate ? firstPathDate : date;
+  const effectiveTaiexStart = start && date >= start ? stockDate : null;
+  return activeTrackedCodesForDate(config, stockDate, effectiveTaiexStart);
 }
 
 async function forecastFor(stock, previous, persist, expected) {
@@ -344,7 +348,7 @@ async function main(mode, requestedDate, option) {
     return;
   }
   if (mode === 'activate-index') {
-    if (indexStart) return;
+    if (recordedIndexStart) return;
     const now = taipeiClock();
     // 首次盤前排程即使延遲啟動，仍從該次應交付日計算。
     const scheduled = ['0 7 * * *', '20 7 * * *'].includes(process.env.ACTION_SCHEDULE);
@@ -373,7 +377,7 @@ async function main(mode, requestedDate, option) {
     return;
   }
   if (mode === 'verify') {
-    const targets = [...symbols, 'TAIEX'];
+    const targets = trackingSymbols(date, date);
     const forecasts = await collectForecasts(date, targets, false);
     const closes = await officialCloses(date, targets, date === now.date, false, false);
     if (forecasts.length !== targets.length || closes.length !== targets.length) {

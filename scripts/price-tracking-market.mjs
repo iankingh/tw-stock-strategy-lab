@@ -1,6 +1,47 @@
+import { readFile } from 'node:fs/promises';
 import * as tradingCalendar from '../shared/trading-calendar.js';
+import {
+  DEFAULT_TAIEX_CONFIG,
+  DEFAULT_TRACKED_STOCKS,
+  parseTrackedStocksConfig
+} from '../shared/tracked-stocks.js';
 
-export const symbols = ['2312', '2317', '2330', '2603', '3231', '3481'];
+const trackedJsonUrl = new URL('../data/tracked-stocks.json', import.meta.url);
+const trackedCsvUrl = new URL('../data/tracked-stocks.csv', import.meta.url);
+
+async function readOptionalText(fileUrl) {
+  try {
+    return await readFile(fileUrl, 'utf8');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFile = trackedCsvUrl } = {}) {
+  const [jsonText, csvText] = await Promise.all([
+    readOptionalText(jsonFile),
+    readOptionalText(csvFile)
+  ]);
+  const baseConfig = jsonText?.trim()
+    ? parseTrackedStocksConfig(jsonText)
+    : { version: 1, taiex: { ...DEFAULT_TAIEX_CONFIG }, stocks: DEFAULT_TRACKED_STOCKS.map(item => ({ ...item })) };
+
+  if (csvText?.trim()) {
+    const csvConfig = parseTrackedStocksConfig(csvText);
+    const csvHasExplicitTaiex = /(?:^|\r?\n)\s*"?TAIEX"?\s*(?:,|$)/i.test(csvText);
+    return {
+      version: baseConfig.version,
+      taiex: csvHasExplicitTaiex ? csvConfig.taiex : baseConfig.taiex,
+      stocks: csvConfig.stocks
+    };
+  }
+  return baseConfig;
+}
+
+export const trackedStocksConfig = await loadTrackedStocksConfig();
+export const trackedStocks = trackedStocksConfig.stocks;
+export const symbols = trackedStocks.filter(entry => entry.enabled !== false).map(entry => entry.code);
 
 const calendarCache = new Map();
 const monthlyQuotes = new Map();

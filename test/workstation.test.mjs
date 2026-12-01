@@ -4,30 +4,120 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as calendar from '../shared/trading-calendar.js';
 import { forecastClosePath } from '../shared/forecast-model.js';
-import { computeTechnicalIndicators, applyBaselineRule } from '../shared/indicators.js';
+import {
+  computeTechnicalIndicators,
+  applyBaselineRule,
+  computePriceDelta,
+  formatPriceDelta,
+  scoreGranvilleRule,
+  summarizeGranvillePoints,
+  GRANVILLE_RULE_ORDER
+} from '../shared/indicators.js';
 import { findPremarketRecord } from '../shared/premarket.js';
 import { parseCSVToJSON } from '../shared/data-parser.js';
+import {
+  DEFAULT_TRACKED_STOCKS,
+  normalizeStockEntry,
+  parseTrackedStocksText,
+  serializeTrackedStocksCSV,
+  serializeTrackedStocksJSON
+} from '../shared/tracked-stocks.js';
+import {
+  BUILTIN_STOCK_NAMES,
+  parseFinMindStockInfo,
+  resolveStockMeta,
+  searchStockSuggestions
+} from '../shared/stock-dict.js';
+import { exportStrategyScreenshot } from '../shared/screenshot-card.js';
+import {
+  EXTERNAL_SIGNAL_LINKS,
+  parseTrumpCodeReport,
+  parseTxNightSummary,
+  evaluateContrarian8zz
+} from '../shared/external-signals.js';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const source = await readFile(new URL('../workstation.js', import.meta.url), 'utf8');
 const inline = source.replace(/^import .*?;$/gm, '');
-function workstation() {
+
+function createMemoryStorage(seed = {}) {
+  const map = new Map(Object.entries(seed));
+  return {
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(k, String(v)); },
+    removeItem(k) { map.delete(k); },
+    dump() { return Object.fromEntries(map); }
+  };
+}
+
+function workstation(options = {}) {
   const elements = new Map();
   let download;
+  let downloadFilename = '';
   const document = {
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id, { style: {}, classList: { remove() {} }, prepend() {} });
+      if (!elements.has(id)) {
+        elements.set(id, {
+          id,
+          style: {},
+          dataset: {},
+          classList: { add() {}, remove() {}, toggle() {} },
+          prepend() {},
+          replaceChildren() { this.innerHTML = ''; this.textContent = ''; },
+          setAttribute(k, v) { this[k] = v; },
+          getAttribute(k) { return this[k] ?? null; },
+          querySelector() { return { textContent: '', disabled: false, focus() {} }; }
+        });
+      }
       return elements.get(id);
     },
-    createElement: () => ({ click() {} }),
+    querySelector: () => ({ hidden: false, focus() {} }),
+    querySelectorAll: () => [],
+    createElement: () => ({
+      click() {},
+      set download(name) { downloadFilename = name; },
+      get download() { return downloadFilename; }
+    }),
     body: { appendChild() {}, removeChild() {} }
   };
-  const ctx = vm.createContext({
-    window: { addEventListener() {} }, calendar, forecastClosePath, computeTechnicalIndicators, applyBaselineRule,
-    findPremarketRecord, parseCSVToJSON,
-    document, Blob, setTimeout() {},
-    URL: { createObjectURL(blob) { download = blob; }, revokeObjectURL() {} }
-  });
+  const baseGlobals = {
+    window: { addEventListener() {} },
+    calendar,
+    forecastClosePath,
+    computeTechnicalIndicators,
+    applyBaselineRule,
+    computePriceDelta,
+    formatPriceDelta,
+    scoreGranvilleRule,
+    summarizeGranvillePoints,
+    GRANVILLE_RULE_ORDER,
+    findPremarketRecord,
+    parseCSVToJSON,
+    DEFAULT_TRACKED_STOCKS,
+    normalizeStockEntry,
+    parseTrackedStocksText,
+    serializeTrackedStocksCSV,
+    serializeTrackedStocksJSON,
+    BUILTIN_STOCK_NAMES,
+    parseFinMindStockInfo,
+    resolveStockMeta,
+    searchStockSuggestions,
+    exportStrategyScreenshot: options.exportStrategyScreenshot ?? exportStrategyScreenshot,
+    EXTERNAL_SIGNAL_LINKS,
+    parseTrumpCodeReport,
+    parseTxNightSummary,
+    evaluateContrarian8zz,
+    URLSearchParams,
+    AbortSignal,
+    document,
+    Blob,
+    setTimeout() {},
+    URL: { createObjectURL(blob) { download = blob; return 'blob:mock'; }, revokeObjectURL() {} }
+  };
+  if (options.localStorage) baseGlobals.localStorage = options.localStorage;
+  if (options.fetch) baseGlobals.fetch = options.fetch;
+
+  const ctx = vm.createContext(baseGlobals);
   vm.runInContext(inline, ctx);
   vm.runInContext("todayInTaipei = () => '2026-11-17'", ctx);
   function chart(closes, period) {
@@ -37,7 +127,14 @@ function workstation() {
     ctx.period = period;
     return vm.runInContext('enrichCandlesWithIndicatorsAndForecast(raw, period, 2)', ctx);
   }
-  return { ctx, chart, document, exported: async () => JSON.parse(await download.text()) };
+  return {
+    ctx,
+    chart,
+    document,
+    exported: async () => JSON.parse(await download.text()),
+    exportedText: async () => download.text(),
+    lastDownloadName: () => downloadFilename
+  };
 }
 
 test('歷史 B2 需要上揚、回落至均線、反彈；固定情境點仍有標記', () => {
@@ -94,7 +191,6 @@ test('盤前顯示只使用當日同一檔股票的有效紀錄，也可讀取�
   assert.deepEqual(read('2026-11-17', '3481'), { price: 35.3, time: '07:05:00', direction: '—' });
 });
 
-
 test('最新收盤採指定股票最新實際價格，與盤前預估及手動校正分開', () => {
   const { ctx, document } = workstation();
   vm.runInContext(String.raw`
@@ -115,10 +211,12 @@ test('最新收盤採指定股票最新實際價格，與盤前預估及手動�
     renderSummaryBanner();
   `, ctx);
   assert.equal(document.getElementById('stock-current-price').textContent, '$35.30');
+  assert.equal(document.getElementById('stock-price-change').textContent, '-1.00 (-2.75%)');
   assert.equal(document.getElementById('today-price-label').textContent, '最新收盤（2026-11-17）');
   assert.equal(document.getElementById('stock-close-source').textContent, '每日收盤紀錄');
   vm.runInContext("state.premarket.code = '2330'; renderSummaryBanner()", ctx);
   assert.equal(document.getElementById('stock-current-price').textContent, '$36.30');
+  assert.equal(document.getElementById('stock-price-change').textContent, '-3.65 (-9.14%)');
   assert.equal(document.getElementById('stock-close-source').textContent, 'FinMind 日 K');
 });
 
@@ -150,6 +248,7 @@ test('首頁預設大盤歷史日 K，前次個股查詢晚回來仍顯示指數
   ctx.settleStock([{ date: '2026-11-17', stock_id: '2330', open: 2100, close: 2200, max: 2300, min: 2000 }]);
   await pending;
   assert.equal(document.getElementById('stock-current-price').textContent, '40,092.11 點');
+  assert.equal(document.getElementById('stock-price-change').textContent, '-947.97 點 (-2.31%)');
   assert.equal(document.getElementById('stock-close-source').textContent, '證交所日 K');
   assert.equal(evaluate("state.chartData.every(b => b.source === 'twse' && !b.isForecast)"), true);
 });
@@ -195,6 +294,7 @@ test('大盤具備足夠歷史日 K 時套用共用 44 日預測模型、點位�
   assert.deepEqual(Array.from(forecast.filter(b => b.isPresetScenario), b => b.rule), ['B2', 'B3', 'S4']);
   const cardsHtml = app.document.getElementById('scenario-cards-container').innerHTML;
   assert.match(cardsHtml, /點/);
+  assert.match(cardsHtml, /%/);
   assert.doesNotMatch(cardsHtml, /\$/);
   const payload = await app.exported();
   assert.equal(payload.stock.unit, '點');
@@ -265,4 +365,259 @@ test('futureTradingDates 依盤前、盤後、休市日與全週期示範對齊�
   const firstForecastBar = demoBars.find(b => b.isForecast);
   assert.equal(currentBar.date, '2026/11/17');
   assert.equal(firstForecastBar.date, '2026/11/18');
+});
+
+test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON 匯入匯出與重設預設', async () => {
+  const storage = createMemoryStorage();
+  const trackedConfig = JSON.stringify({
+    stocks: DEFAULT_TRACKED_STOCKS.slice(0, 3)
+  });
+  const app = workstation({
+    localStorage: storage,
+    fetch: async (url) => ({
+      ok: String(url).includes('tracked-stocks.json'),
+      status: 200,
+      text: async () => trackedConfig
+    })
+  });
+
+  await vm.runInContext('loadTrackedStocksConfig()', app.ctx);
+  assert.equal(vm.runInContext('state.watchlist.length', app.ctx), 3);
+
+  // 直接以中文股名新增自選股
+  const added = JSON.parse(vm.runInContext("JSON.stringify(addWatchlistStock('聯發科'))", app.ctx));
+  assert.equal(added.ok, true);
+  assert.equal(added.code, '2454');
+  assert.equal(added.name, '聯發科');
+  assert.equal(vm.runInContext('state.watchlist.length', app.ctx), 4);
+
+  // 自訂名稱、排序上移、刪除
+  vm.runInContext("updateWatchlistStockName('2454', '聯發科IC龍頭')", app.ctx);
+  assert.equal(vm.runInContext("state.watchlist.find(s => s.code === '2454').name", app.ctx), '聯發科IC龍頭');
+  vm.runInContext("moveWatchlistStock('2454', -1)", app.ctx);
+  assert.equal(vm.runInContext('state.watchlist[2].code', app.ctx), '2454');
+  vm.runInContext("removeWatchlistStock('2312')", app.ctx);
+  assert.equal(vm.runInContext("state.watchlist.some(s => s.code === '2312')", app.ctx), false);
+
+  // 匯出 CSV 與匯入 CSV 文字
+  vm.runInContext("exportWatchlistFile('csv')", app.ctx);
+  assert.equal(app.lastDownloadName(), 'tracked-stocks.csv');
+  const csvOut = await app.exportedText();
+  assert.match(csvOut, /2454/);
+
+  const imported = JSON.parse(vm.runInContext("JSON.stringify(importWatchlistFromText('股票代號,中文名稱\\n0050,元大台灣50\\n2308,台達電'))", app.ctx));
+  assert.equal(imported.ok, true);
+  assert.equal(imported.count, 2);
+  assert.deepEqual(Array.from(vm.runInContext('state.watchlist.map(s => s.code)', app.ctx)), ['0050', '2308']);
+
+  // 大盤仍永遠位於導覽列首顆按鈕
+  vm.runInContext('renderPresetButtons()', app.ctx);
+  assert.match(app.document.getElementById('preset-buttons-container').innerHTML, /data-stock="TAIEX"[^>]*>大盤<\/button>/);
+
+  // 重設回預設清單（data/tracked-stocks.json 的 3 檔）
+  vm.runInContext('resetWatchlistToDefault()', app.ctx);
+  assert.equal(vm.runInContext('state.watchlist.length', app.ctx), 3);
+  assert.equal(storage.getItem('tw_strategy_watchlist_v1'), null);
+});
+
+test('自選非排程標的於無 CSV 紀錄時顯示自選說明，且全週期示範優先採用即時收盤價', () => {
+  const { ctx, document } = workstation();
+  vm.runInContext(`
+    state.selectedStockCode = '2454';
+    state.premarket = { code: '2454', date: '2026-11-17', status: 'ready', record: null };
+    renderPremarketSummary();
+  `, ctx);
+  assert.equal(
+    document.getElementById('premarket-status').textContent,
+    '自選觀測標的（非固定排程發布 CSV；右側預測區顯示即時模型推算）'
+  );
+
+  // 自選股若有已載入日 K 收盤價，generateDemoDataset 以該收盤價作為基準日收盤
+  vm.runInContext("state.liveCandlesMap['2454'] = [{ date: '2026/11/16', close: 1285 }]", ctx);
+  const demoBars = vm.runInContext("generateDemoDataset('2454', 20, 2)", ctx);
+  assert.equal(demoBars.find(b => b.isCurrent).close, 1285);
+});
+
+test('股票搜尋支援代號、代號＋股名與純中文股名反查，且 FinMind 字典具 7 天快取與檔名過濾', async () => {
+  let fetchCalls = 0;
+  const storage = createMemoryStorage();
+  const app = workstation({
+    localStorage: storage,
+    fetch: async () => {
+      fetchCalls++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          msg: 'success',
+          data: [
+            { stock_id: '6669', stock_name: '緯穎', industry_category: '電腦及週邊設備業', type: 'twse', date: '2026-11-01' }
+          ]
+        })
+      };
+    }
+  });
+
+  await vm.runInContext('loadFinMindStockDict()', app.ctx);
+  await vm.runInContext('loadFinMindStockDict()', app.ctx);
+  assert.equal(fetchCalls, 1);
+
+  const byCode = JSON.parse(vm.runInContext("JSON.stringify(resolveStockSearchInput('00679B'))", app.ctx));
+  assert.equal(byCode.code, '00679B');
+  assert.ok(!byCode.name.startsWith('台股 '));
+
+  const byPair = JSON.parse(vm.runInContext("JSON.stringify(resolveStockSearchInput('2409 友達'))", app.ctx));
+  assert.equal(byPair.code, '2409');
+  assert.equal(byPair.name, '友達');
+
+  const byChinese = JSON.parse(vm.runInContext("JSON.stringify(resolveStockSearchInput('緯穎'))", app.ctx));
+  assert.equal(byChinese.code, '6669');
+  assert.equal(byChinese.name, '緯穎');
+
+  // 匯出檔名過濾 / 與 \ 等特殊字元
+  app.ctx.bars = app.chart(Array.from({ length: 25 }, (_, i) => 100 + i), 20);
+  vm.runInContext(`
+    state.selectedStockCode = '2409';
+    state.stockNames['2409'] = '友達/面板\\\\測試';
+    state.chartData = bars;
+    state.currentBarIndex = bars.findIndex(b => b.isCurrent);
+    exportChartDataCSV();
+  `, app.ctx);
+  assert.doesNotMatch(app.lastDownloadName(), /[\\/]/);
+  const csvText = await app.exportedText();
+  assert.match(csvText, /漲跌價差,漲跌幅\(%\)/);
+
+  // 未知四碼（如 9999）匯出檔名與 Toast 不可重複拼接成 9999_9999 或 9999 9999
+  vm.runInContext(`
+    state.selectedStockCode = '9999';
+    delete state.stockNames['9999'];
+    exportChartDataCSV();
+  `, app.ctx);
+  assert.equal(app.lastDownloadName(), '9999_葛蘭碧2個月預測報表.csv');
+  assert.doesNotMatch(app.document.getElementById('toast-text').textContent, /9999\s+9999/);
+
+  const shotPayload = JSON.parse(vm.runInContext("JSON.stringify({ filename: buildScreenshotPayload().filename })", app.ctx));
+  assert.doesNotMatch(shotPayload.filename, /9999_9999/);
+  assert.match(shotPayload.filename, /^9999_葛蘭碧策略圖卡_/);
+});
+
+test('盤前預估卡、圖表 HUD、四維度副標皆同步顯示漲跌差額與百分比', async () => {
+  const csv = [
+    '交易日,股票代號,預測收盤價,預測時間,實際收盤價,收盤價取得時間,策略版本,昨收,預測方向',
+    '2026-11-17,3481,38.10,2026-11-17 07:05:00,,,workstation-ma20-v2,36.30,漲'
+  ].join('\n');
+  const app = workstation({
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => csv
+    })
+  });
+  app.ctx.bars = app.chart(Array.from({ length: 25 }, (_, i) => 30 + i * 0.5), 20);
+  await vm.runInContext(`
+    state.selectedStockCode = '3481';
+    state.chartData = bars;
+    state.currentBarIndex = bars.findIndex(b => b.isCurrent);
+    loadPremarket('3481')
+  `, app.ctx);
+  assert.equal(app.document.getElementById('premarket-price').textContent, '$38.10');
+  assert.equal(app.document.getElementById('premarket-delta').textContent, '+1.80 (+4.96%)');
+
+  vm.runInContext('renderMainChartSVG(); renderRightSidebar();', app.ctx);
+  assert.match(app.document.getElementById('chart-top-hud').innerHTML, /\+0\.50 \(\+\d+\.\d+%\)/);
+  assert.match(app.document.getElementById('checklist-date-subtitle').textContent, /\+0\.50 \(\+\d+\.\d+%\)/);
+});
+
+test('底部八大買賣點矩陣全列價格與時間、規則定位優先最近歷史點、截圖承載完整八點與台北時間', async () => {
+  let capturedShot = null;
+  const app = workstation({
+    exportStrategyScreenshot: async (payload, options) => {
+      capturedShot = { payload, options };
+      return { ok: true, copied: options.copy };
+    }
+  });
+
+  // 建立有兩次歷史 B2（index 22 與 index 26）及未來情境 B2 的序列
+  const closes = [...Array(20).fill(100), 102, 101, 102, 103, 104, 102.5, 104, 105];
+  app.ctx.bars = app.chart(closes, 20);
+  vm.runInContext(`
+    state.selectedStockCode = '2330';
+    state.chartData = bars;
+    state.currentBarIndex = bars.findIndex(b => b.isCurrent);
+    renderBottomMatrix();
+  `, app.ctx);
+
+  const matrixHtml = app.document.getElementById('granville-matrix-grid').innerHTML;
+  for (const ruleId of ['B1', 'B2', 'B3', 'B4', 'S1', 'S2', 'S3', 'S4']) {
+    assert.match(matrixHtml, new RegExp(`data-rule-jump="${ruleId}"`));
+  }
+  assert.match(matrixHtml, /歷史觸發/);
+  assert.match(matrixHtml, /情境推算/);
+  assert.match(matrixHtml, /基準參考價/);
+
+  // selectRule('B2') 應定位離基準日最近一次歷史觸發點（而非最早歷史點或預測點）
+  const lastHistB2 = vm.runInContext("state.chartData.findLast(b => !b.isForecast && b.rule === 'B2')", app.ctx);
+  vm.runInContext("selectRule('B2')", app.ctx);
+  assert.equal(vm.runInContext('state.selectedBarDate', app.ctx), lastHistB2.date);
+
+  // 無歷史 B3 時，selectRule('B3') 應跳往未來情境 B3
+  vm.runInContext("selectRule('B3')", app.ctx);
+  const selectedAfterB3 = vm.runInContext('getActiveCandle()', app.ctx);
+  assert.equal(selectedAfterB3.isForecast, true);
+  assert.equal(selectedAfterB3.rule, 'B3');
+
+  // 啟用 8ZZ 反指標並觸發截圖，驗證 payload 含完整 8 點與台北時間
+  vm.runInContext("setContrarian8zz(true, 'bullish')", app.ctx);
+  await vm.runInContext("triggerStrategyScreenshot('download')", app.ctx);
+  assert.ok(capturedShot);
+  assert.equal(capturedShot.payload.code, '2330');
+  assert.equal(capturedShot.payload.name, '台積電');
+  assert.equal(capturedShot.payload.granvillePoints.length, 8);
+  assert.match(capturedShot.payload.capturedAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  assert.ok(capturedShot.payload.contrarianNote.length > 0);
+});
+
+test('盤前與外部多空風向面板維持純淨連結、優雅降級，且與正式模型完全隔離', async () => {
+  assert.doesNotMatch(html, /disq\.us/i);
+  assert.doesNotMatch(source, /disq\.us/i);
+  assert.match(html, /https:\/\/trumpcode\.washinmura\.jp\//);
+
+  const storage = createMemoryStorage();
+  const app = workstation({
+    localStorage: storage,
+    fetch: async (url) => {
+      const target = String(url);
+      if (target.includes('daily_report.json')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ date: '2026-11-17', signal: 'BULLISH', summary: '關稅緩和訊號偏多', confidence: '78%' })
+        };
+      }
+      if (target.includes('DailyMarketReportFut')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ([
+            { Date: '2026/11/16', Contract: 'TX', TradingSession: '盤後交易時段', Last: '40250', Change: '+158', ChangePercent: '+0.39%' }
+          ])
+        };
+      }
+      return { ok: false, status: 503 };
+    }
+  });
+
+  const baselinePath = forecastClosePath(Array.from({ length: 20 }, (_, i) => 100 + i), 5, 20);
+  await vm.runInContext('loadExternalSignals()', app.ctx);
+  vm.runInContext("setContrarian8zz(true, 'bullish')", app.ctx);
+
+  assert.match(app.document.getElementById('trump-code-summary').textContent, /偏多|BULLISH/);
+  assert.match(app.document.getElementById('tx-night-summary').textContent, /40,250/);
+  assert.match(app.document.getElementById('tx-night-meta').textContent, /2026[-/]11[-/]16/);
+  assert.ok(app.document.getElementById('contrarian-8zz-status').textContent.length > 0);
+  assert.ok(storage.getItem('tw_strategy_8zz_v1'));
+
+  // 確認外部訊號與 8ZZ 開關完全不影響正式預測模型輸出
+  const afterPath = vm.runInContext('forecastClosePath(Array.from({ length: 20 }, (_, i) => 100 + i), 5, 20)', app.ctx);
+  assert.deepEqual(Array.from(afterPath), baselinePath);
 });

@@ -13,7 +13,7 @@ tsc -p jsconfig.json
 python3 -m http.server 8000
 ```
 
-- `node --test`：執行全部單元測試（涵蓋模型、CSV 解析、盤前邊界、收盤補抓、五日核對與工作站前端）。
+- `node --test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
 - `npm run build:css`：修改 `index.html` 或 `workstation.js` 的 Tailwind 類別後重建 `assets/workstation.css`。
 - `tsc -p jsconfig.json`：檢查 `shared/` 共用模組 JSDoc 型別（需本機安裝 TypeScript CLI）。
 - 本機開啟 [http://localhost:8000/](http://localhost:8000/) 以桌面與手機視窗核對大盤與個股切換、44 日走勢、日期選取與匯出。
@@ -60,3 +60,15 @@ node scripts/daily-price-tracking.mjs check-recovery
 - `check-recovery`：唯讀檢視依當前台灣時間是否需要待命或補跑。
 
 發現缺項時，先檢視 GitHub Actions 摘要中的台灣啟動時間、缺漏代號與來源錯誤，再對照 [每月異常紀錄](../data/tracking-incidents)。交易日 `09:00` 前可在 Actions 手動觸發 `forecast` 補缺項；收盤缺漏則可隨時以 `retry` 補抓。五日路徑與稽核起算日為 `2026-11-26`。
+
+## 自訂觀察清單與排程追蹤標的
+
+預設排程與工作站初始觀察清單集中定義於 [data/tracked-stocks.json](../data/tracked-stocks.json)，由排程腳本（[scripts/price-tracking-market.mjs](../scripts/price-tracking-market.mjs)、[scripts/daily-price-tracking.mjs](../scripts/daily-price-tracking.mjs)）與前端工作站共用 [shared/tracked-stocks.js](../shared/tracked-stocks.js) 解析：
+
+1. **直接編輯 `data/tracked-stocks.json`**：於 `stocks` 陣列新增或調整個股項目：
+   - `code`：台股或 ETF 代號（如 `"2454"`、`"0050"`、`"00679B"`）。若未填 `name` 或 `sector`，系統會自動由 [shared/stock-dict.js](../shared/stock-dict.js) 內建字典補齊中文名稱與產業分類。
+   - `startDate`：**排程與稽核啟用日（`YYYY-MM-DD`，台灣時間）**。新增正式排程追蹤標的時，請填寫生效當日或下一個交易日（例如 `"2026-12-01"`），使 `activeTrackedCodesForDate`、`tracking-incidents.mjs` 與 `live-performance.mjs` 僅自該日起納入核對，避免過去歷史交易日因無該檔紀錄而被誤判為缺漏。
+   - `enabled`：設為 `false` 可暫停該檔排程抓取與稽核，同時完整保留 `data/daily-price-tracking/` 既有歷史發布紀錄。
+   - `basePrice`、`peakPrice`、`dipPrice`（選填）：供工作站「完整循環示範」模式作基準價參考。
+2. **以 CSV 覆寫排程清單（選用）**：若習慣以試算表維護，可於 `data/tracked-stocks.csv` 建立含中英文表頭的檔案（例如 `code,name,sector,startDate,enabled` 或 `股票代號,中文名稱,產業分類,啟用日,啟用`）；當 `data/tracked-stocks.csv` 存在且非空時，排程腳本會優先採用其個股清單，並保留 `data/tracked-stocks.json` 的大盤 `taiex` 設定。
+3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「編輯觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。

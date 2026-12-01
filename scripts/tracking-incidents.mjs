@@ -62,7 +62,7 @@ export class Journal {
   }
 }
 
-export async function auditDay(day, now, runs, records, journal) {
+export async function auditDay(day, now, runs, records, journal, targetsForDay = trackingSymbols) {
   if (!await isTradingDate(day)) return;
   const affected = new Set();
   for (const [cron, time, label] of slots) {
@@ -92,9 +92,11 @@ export async function auditDay(day, now, runs, records, journal) {
   for (const [kind, name, cutoff] of checks) {
     const deadline = day + ' ' + cutoff;
     if (local(now) < deadline) continue;
+    const expectedSymbols = targetsForDay(day);
+    if (!expectedSymbols.length) continue;
     const missingAtDeadline = [];
     const recorded = [];
-    for (const stock of trackingSymbols(day)) {
+    for (const stock of expectedSymbols) {
       const row = await records.get(day, stock);
       const path = edition[stock];
       const stamp = kind === 'path' ? path?.generated_at : kind === 'forecast' ? row?.forecast_at : row?.actual_recorded_at;
@@ -104,10 +106,10 @@ export async function auditDay(day, now, runs, records, journal) {
     }
     if (missingAtDeadline.length) {
       const added = await journal.add(day, kind + '-missing', name, '期限內缺資料', local(now), cutoff + ' 截止時缺 ' + missingAtDeadline.join('、') + '。');
-      if (added && recorded.length < trackingSymbols(day).length) journal.newGaps++;
+      if (added && recorded.length < expectedSymbols.length) journal.newGaps++;
     }
     const firstEdition = kind === 'path' && day === firstPathDate;
-    if (recorded.length === trackingSymbols(day).length && (firstEdition || missingAtDeadline.length || affected.has(kind === 'path' ? 'forecast' : kind) || await journal.has(day, kind + '-missing'))) {
+    if (recorded.length === expectedSymbols.length && (firstEdition || missingAtDeadline.length || affected.has(kind === 'path' ? 'forecast' : kind) || await journal.has(day, kind + '-missing'))) {
       await journal.add(day, kind + '-complete', name, '資料已齊', recorded.sort().at(-1), kind === 'path' ? `已核對 ${recorded.length} 個標的、${recorded.length * 5} 個目標價及首日 CSV。` : '依每月 CSV 的實際取得時間核對。');
     }
   }
@@ -123,7 +125,7 @@ function github(route) {
 export function recordedReason(log) {
   const lines = log.split(/\r?\n/);
   for (const line of lines.reverse()) {
-    const match = line.match(/\d\d:\d\d:\d\d(?:\.\d+)?Z (?:行情工作失敗：(.{1,400})|(\d{4}-\d\d-\d\d: \d+ forecasts missing; job started at [^\n]{1,180}|缺漏標的：[\d、TAIEX]+。|尚缺 \d+ 筆收盤價))$/);
+    const match = line.match(/\d\d:\d\d:\d\d(?:\.\d+)?Z (?:行情工作失敗：(.{1,400})|(\d{4}-\d\d-\d\d: \d+ forecasts missing; job started at [^\n]{1,180}|缺漏標的：[\dA-Z、]+。|尚缺 \d+ 筆收盤價))$/);
     if (match) return (match[1] || match[2]).replace(/[<>[\]`]/g, '');
   }
   return '';
