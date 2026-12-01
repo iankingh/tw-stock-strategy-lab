@@ -22,19 +22,23 @@ import {
   serializeTrackedStocksCSV,
   serializeTrackedStocksJSON
 } from '../shared/tracked-stocks.js';
-import {
-  BUILTIN_STOCK_NAMES,
-  parseFinMindStockInfo,
-  resolveStockMeta,
-  searchStockSuggestions
-} from '../shared/stock-dict.js';
+import * as stockDict from '../shared/stock-dict.js';
 import { exportStrategyScreenshot } from '../shared/screenshot-card.js';
 import {
   EXTERNAL_SIGNAL_LINKS,
   parseTrumpCodeReport,
-  parseTxNightSummary,
-  evaluateContrarian8zz
+  parseTxNightSummary
 } from '../shared/external-signals.js';
+
+const {
+  BUILTIN_STOCK_NAMES,
+  TWSE_OPENAPI_ENDPOINTS,
+  parseFinMindStockInfo,
+  parseTwseStockDayAll,
+  parseStockNamesPayload,
+  resolveStockMeta,
+  searchStockSuggestions
+} = stockDict;
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const source = await readFile(new URL('../workstation.js', import.meta.url), 'utf8');
@@ -99,14 +103,16 @@ function workstation(options = {}) {
     serializeTrackedStocksCSV,
     serializeTrackedStocksJSON,
     BUILTIN_STOCK_NAMES,
+    TWSE_OPENAPI_ENDPOINTS,
     parseFinMindStockInfo,
+    parseTwseStockDayAll,
+    parseStockNamesPayload,
     resolveStockMeta,
     searchStockSuggestions,
     exportStrategyScreenshot: options.exportStrategyScreenshot ?? exportStrategyScreenshot,
     EXTERNAL_SIGNAL_LINKS,
     parseTrumpCodeReport,
     parseTxNightSummary,
-    evaluateContrarian8zz,
     URLSearchParams,
     AbortSignal,
     document,
@@ -566,25 +572,25 @@ test('底部八大買賣點矩陣全列價格與時間、規則定位優先最�
   assert.equal(selectedAfterB3.isForecast, true);
   assert.equal(selectedAfterB3.rule, 'B3');
 
-  // 啟用 8ZZ 反指標並觸發截圖，驗證 payload 含完整 8 點與台北時間
-  vm.runInContext("setContrarian8zz(true, 'bullish')", app.ctx);
+  // 觸發截圖，驗證 payload 含完整 8 點與台北時間且不含已移除欄位
   await vm.runInContext("triggerStrategyScreenshot('download')", app.ctx);
   assert.ok(capturedShot);
   assert.equal(capturedShot.payload.code, '2330');
   assert.equal(capturedShot.payload.name, '台積電');
   assert.equal(capturedShot.payload.granvillePoints.length, 8);
   assert.match(capturedShot.payload.capturedAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-  assert.ok(capturedShot.payload.contrarianNote.length > 0);
+  assert.equal('contrarianNote' in capturedShot.payload, false);
 });
 
-test('盤前與外部多空風向面板維持純淨連結、優雅降級，且與正式模型完全隔離', async () => {
+test('盤前與外部多空風向面板維持純淨雙欄、零社群反指標殘留，且與正式模型完全隔離', async () => {
   assert.doesNotMatch(html, /disq\.us/i);
   assert.doesNotMatch(source, /disq\.us/i);
+  assert.doesNotMatch(html, /8zz|banini|contrarian/i);
+  assert.doesNotMatch(source, /8zz|banini|contrarian/i);
   assert.match(html, /https:\/\/trumpcode\.washinmura\.jp\//);
+  assert.match(html, /md:grid-cols-2/);
 
-  const storage = createMemoryStorage();
   const app = workstation({
-    localStorage: storage,
     fetch: async (url) => {
       const target = String(url);
       if (target.includes('daily_report.json')) {
@@ -609,15 +615,118 @@ test('盤前與外部多空風向面板維持純淨連結、優雅降級，且�
 
   const baselinePath = forecastClosePath(Array.from({ length: 20 }, (_, i) => 100 + i), 5, 20);
   await vm.runInContext('loadExternalSignals()', app.ctx);
-  vm.runInContext("setContrarian8zz(true, 'bullish')", app.ctx);
 
   assert.match(app.document.getElementById('trump-code-summary').textContent, /偏多|BULLISH/);
   assert.match(app.document.getElementById('tx-night-summary').textContent, /40,250/);
   assert.match(app.document.getElementById('tx-night-meta').textContent, /2026[-/]11[-/]16/);
-  assert.ok(app.document.getElementById('contrarian-8zz-status').textContent.length > 0);
-  assert.ok(storage.getItem('tw_strategy_8zz_v1'));
 
-  // 確認外部訊號與 8ZZ 開關完全不影響正式預測模型輸出
   const afterPath = vm.runInContext('forecastClosePath(Array.from({ length: 20 }, (_, i) => 100 + i), 5, 20)', app.ctx);
   assert.deepEqual(Array.from(afterPath), baselinePath);
+});
+
+test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核日，並支援無紀錄月份顯示', async () => {
+  const sampleMd = [
+    '# 2026-11 行情異常紀錄',
+    '',
+    '時間均為台灣時間。',
+    '',
+    '| 交易日或執行日 | 工作 | 狀態 | 證據時間 | 詳情 |',
+    '| --- | --- | --- | --- | --- |',
+    '| 2026-11-26 | 07:00 盤前預測 | 延遲建立 | 2026-11-26 12:38:08 | [查看工作](https://github.com/iankingh/tw-stock-strategy-lab/actions/runs/123) | <!-- 2026-11-26/slot-07:00-late -->',
+    '| 2026-11-26 | 盤前預測 | 資料已齊 | 2026-11-26 07:19:25 | 依每月 CSV 的實際取得時間核對。 | <!-- 2026-11-26/forecast-complete -->'
+  ].join('\n');
+
+  const app = workstation({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.endsWith('last-check.txt')) return { ok: true, status: 200, text: async () => '2026-12-01\n' };
+      if (u.endsWith('2026-11.md')) return { ok: true, status: 200, text: async () => sampleMd };
+      return { ok: false, status: 404, text: async () => '' };
+    }
+  });
+
+  await vm.runInContext("openIncidentsModal('2026-11')", app.ctx);
+  assert.equal(app.document.getElementById('incidents-modal').hidden, false);
+  assert.match(app.document.getElementById('incidents-last-check').textContent, /2026-12-01/);
+  const tableHtml = app.document.getElementById('incidents-table-container').innerHTML;
+  assert.match(tableHtml, /07:00 盤前預測/);
+  assert.match(tableHtml, /延遲建立/);
+  assert.doesNotMatch(tableHtml, /slot-07:00-late/);
+  assert.match(tableHtml, /href="https:\/\/github\.com\/iankingh\/tw-stock-strategy-lab\/actions\/runs\/123"/);
+
+  // 切換至尚無檔案的月份時優雅提示
+  await vm.runInContext("loadIncidentsReport('2026-10')", app.ctx);
+  assert.match(app.document.getElementById('incidents-table-container').innerHTML, /2026-10 目前尚無排程異常紀錄/);
+});
+
+test('盤中行情連結隨大盤與個股動態切換至證交所 MIS 對應頁，且編輯清單即時預覽中文股名', () => {
+  const app = workstation();
+  vm.runInContext('renderSummaryBanner()', app.ctx);
+  assert.equal(app.document.getElementById('intraday-quote-link').href, 'https://mis.twse.com.tw/stock/index.jsp');
+  assert.match(app.document.getElementById('intraday-quote-link').textContent, /大盤盤中行情/);
+
+  vm.runInContext("state.selectedStockCode = '2330'; renderSummaryBanner()", app.ctx);
+  assert.equal(app.document.getElementById('intraday-quote-link').href, 'https://mis.twse.com.tw/stock/fibest.jsp?stock=2330');
+  assert.match(app.document.getElementById('intraday-quote-link').textContent, /盤中行情（2330）/);
+
+  vm.runInContext("updateWatchlistCodePreview('2330')", app.ctx);
+  assert.equal(app.document.getElementById('watchlist-code-preview').hidden, false);
+  assert.match(app.document.getElementById('watchlist-code-preview').textContent, /2330 台積電/);
+  assert.equal(app.document.getElementById('watchlist-add-name').placeholder, '自動帶入：台積電');
+});
+
+test('全市場股名靜態檔與證交所 OpenAPI STOCK_DAY_ALL 可補齊中文股名，並於 FinMind 失敗時作為官方收盤備援', async () => {
+  const storage = createMemoryStorage();
+  const app = workstation({
+    localStorage: storage,
+    fetch: async (url) => {
+      const target = String(url);
+      if (target.includes('tw-stock-names.json')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            updatedAt: '2026-12-01',
+            source: 'twse-openapi',
+            stocks: {
+              '6510': { name: '精測', sector: '半導體業', market: 'tpex' }
+            }
+          })
+        };
+      }
+      if (target.includes('STOCK_DAY_ALL')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ([
+            {
+              Date: '1151117',
+              Code: '2399',
+              Name: '映泰',
+              TradeVolume: '12,345,000',
+              OpeningPrice: '28.50',
+              HighestPrice: '29.80',
+              LowestPrice: '28.10',
+              ClosingPrice: '29.40',
+              Change: '+1.2000'
+            }
+          ])
+        };
+      }
+      // 模擬 FinMind 行情端點失敗
+      return { ok: false, status: 503 };
+    }
+  });
+
+  await vm.runInContext('loadStaticStockNames()', app.ctx);
+  const tpexMeta = JSON.parse(vm.runInContext("JSON.stringify(resolveStockSearchInput('6510'))", app.ctx));
+  assert.equal(tpexMeta.name, '精測');
+
+  // FinMind 失敗時自動由證交所 STOCK_DAY_ALL 補齊中文名稱與最新收盤行情
+  await vm.runInContext("state.selectedStockCode = '2399'; fetchRealTaiwanStockData('2399')", app.ctx);
+  assert.equal(vm.runInContext('state.quoteStatus', app.ctx), 'ready');
+  assert.equal(app.document.getElementById('stock-title').textContent, '2399 映泰');
+  assert.equal(app.document.getElementById('stock-current-price').textContent, '$29.40');
+  assert.equal(app.document.getElementById('stock-price-change').textContent, '+1.20 (+4.26%)');
+  assert.equal(app.document.getElementById('stock-close-source').textContent, '證交所 OpenAPI');
 });

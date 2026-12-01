@@ -523,16 +523,6 @@ function normalizeStrategyCardPayload(payload) {
     premarketText = `盤前預估：${pmPriceStr}${pmDir}${pmDelta && pmDelta !== '—' ? ' ' + pmDelta : ''}${pmTime}`;
   }
 
-  // 外部輔助參考標註（如 8ZZ 反指標，嚴格標註輔助參考）
-  let externalNote = '';
-  if (typeof safePayload.externalNote === 'string' && safePayload.externalNote.trim()) {
-    externalNote = safePayload.externalNote.trim();
-  } else if (typeof safePayload.contrarianNote === 'string' && safePayload.contrarianNote.trim()) {
-    externalNote = safePayload.contrarianNote.trim();
-  } else if (safePayload.contrarian8zz && typeof safePayload.contrarian8zz === 'object' && safePayload.contrarian8zz.enabled) {
-    externalNote = String(safePayload.contrarian8zz.screenshotTag || safePayload.contrarian8zz.headline || '');
-  }
-
   const rawCaptured = safePayload.capturedAt || safePayload.taipeiTimestamp || '';
   const capturedAt =
     typeof rawCaptured === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawCaptured)
@@ -583,7 +573,6 @@ function normalizeStrategyCardPayload(payload) {
     maValue,
     biasPct,
     premarketText,
-    externalNote,
     capturedAt,
     bars,
     granvillePoints,
@@ -620,7 +609,7 @@ export async function renderStrategyCardToBlob(payload) {
   const innerW = cardW - padX * 2;
   const chartDrawW = innerW;
   const chartDrawH = Math.max(260, Math.round(chartDrawW * (preparedSvg.height / Math.max(1, preparedSvg.width))));
-  const hasSubMeta = Boolean(info.premarketText || info.externalNote);
+  const hasSubMeta = Boolean(info.premarketText);
   const headerH = hasSubMeta ? 132 : 108;
   const matrixSectionH = 228;
   const footerH = 30;
@@ -705,11 +694,10 @@ export async function renderStrategyCardToBlob(payload) {
 
   if (hasSubMeta) {
     ctx.textAlign = 'left';
-    const metaParts = [info.premarketText, info.externalNote].filter(Boolean).join('  ｜  ');
     drawBox(ctx, padX, 82, innerW, 34, 6, '#111827', '#1e293b', 1);
     ctx.fillStyle = '#fcd34d';
     ctx.font = `12px ${CARD_FONT_FAMILY}`;
-    ctx.fillText(metaParts, padX + 12, 103);
+    ctx.fillText(info.premarketText, padX + 12, 103);
   }
 
   // ==========================================

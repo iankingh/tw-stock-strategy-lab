@@ -72,3 +72,9 @@ node scripts/daily-price-tracking.mjs check-recovery
    - `basePrice`、`peakPrice`、`dipPrice`（選填）：供工作站「完整循環示範」模式作基準價參考。
 2. **以 CSV 覆寫排程清單（選用）**：若習慣以試算表維護，可於 `data/tracked-stocks.csv` 建立含中英文表頭的檔案（例如 `code,name,sector,startDate,enabled` 或 `股票代號,中文名稱,產業分類,啟用日,啟用`）；當 `data/tracked-stocks.csv` 存在且非空時，排程腳本會優先採用其個股清單，並保留 `data/tracked-stocks.json` 的大盤 `taiex` 設定。
 3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「編輯觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。
+4. **更新全市場台股／ETF 中文名稱靜態檔（`data/tw-stock-names.json`）**：
+   ```sh
+   node scripts/sync-stock-names.mjs
+   node scripts/sync-stock-names.mjs --offline-seed
+   ```
+   預設串接證交所官方免金鑰 OpenAPI（`STOCK_DAY_ALL`、`opendata/t187ap03_L`）與櫃買中心 OpenAPI 同步全市場數千檔股票與 ETF 中文名稱及產業別；無外網環境可加 `--offline-seed` 以 `shared/stock-dict.js` 內建字典與既有資料合併產出。

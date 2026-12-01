@@ -16,11 +16,11 @@ import {
   exportStrategyScreenshot,
   sanitizeScreenshotFilename
 } from '../shared/screenshot-card.js';
+import * as externalSignals from '../shared/external-signals.js';
 import {
   EXTERNAL_SIGNAL_LINKS,
   parseTrumpCodeReport,
-  parseTxNightSummary,
-  evaluateContrarian8zz
+  parseTxNightSummary
 } from '../shared/external-signals.js';
 
 /**
@@ -377,7 +377,6 @@ test('renderStrategyCardToBlob 與 exportStrategyScreenshot 合成 2x PNG 圖卡
     maPeriod: 20,
     bbStd: 2.0,
     premarket: { price: 39280, previousClose: 39140, direction: '漲', time: '07:10:00' },
-    contrarian8zz: evaluateContrarian8zz({ enabled: true, sentiment: 'BULL' }),
     bars,
     currentBarIndex: 23,
     now: new Date('2026-11-30T01:05:09Z'), // 台灣時間 2026-11-30 09:05:09
@@ -396,7 +395,6 @@ test('renderStrategyCardToBlob 與 exportStrategyScreenshot 合成 2x PNG 圖卡
   assert.match(allText, /\+380\.00 點 \(\+0\.98%\)/);
   assert.match(allText, /台灣時間 2026-11-30 09:05:09 \(Asia\/Taipei\)/);
   assert.match(allText, /盤前預估/);
-  assert.match(allText, /8ZZ反指標參考/);
   assert.doesNotMatch(allText, /\$/);
   for (const ruleId of GRANVILLE_RULE_ORDER) {
     assert.match(allText, new RegExp(ruleId), `圖卡底部一覽表須包含 ${ruleId}`);
@@ -531,32 +529,13 @@ test('parseTxNightSummary 支援期交所 DailyMarketReportFut（過濾 "-" 與�
   assert.equal(emptySummary.close, null);
 });
 
-test('evaluateContrarian8zz 潔淨室反向檢視開關、多空對作判讀與正式模型隔離聲明', () => {
-  const off = evaluateContrarian8zz({ enabled: false, sentiment: 'BULL' });
-  assert.equal(off.enabled, false);
-  assert.equal(off.rawStance, 'BULL');
-  assert.equal(off.contrarianBias, 'NEUTRAL');
-  assert.equal(off.screenshotTag, null);
-  assert.equal(off.isolatedFromOfficialModel, true);
-
-  const bullInvert = evaluateContrarian8zz({ enabled: true, sentiment: '看多' });
-  assert.equal(bullInvert.enabled, true);
-  assert.equal(bullInvert.rawStance, 'BULL');
-  assert.equal(bullInvert.contrarianBias, 'BEAR');
-  assert.match(bullInvert.headline, /8ZZ 喊多 → 反指標警示偏空留意拉回/);
-  assert.match(bullInvert.disclaimer, /workstation-ma20-v2/);
-
-  const bearInvert = evaluateContrarian8zz({ enabled: true, sentiment: '看空' });
-  assert.equal(bearInvert.enabled, true);
-  assert.equal(bearInvert.rawStance, 'BEAR');
-  assert.equal(bearInvert.contrarianBias, 'BULL');
-  assert.match(bearInvert.headline, /8ZZ 喊空 → 反指標觀察偏多/);
-
-  const unsetInvert = evaluateContrarian8zz({ enabled: true, sentiment: '未表態' });
-  assert.equal(unsetInvert.enabled, true);
-  assert.equal(unsetInvert.rawStance, 'NONE');
-  assert.equal(unsetInvert.contrarianBias, 'NEUTRAL');
-  assert.match(bullInvert.contrarianReading, /8ZZ 喊多 → 反指標警示偏空留意拉回/);
+test('EXTERNAL_SIGNAL_LINKS 與 external-signals 模組已徹底移除 baniniTracker 與反指標匯出', () => {
+  assert.equal('baniniTracker' in EXTERNAL_SIGNAL_LINKS, false);
+  assert.equal('evaluateContrarian8zz' in externalSignals, false);
+  assert.deepEqual(
+    Object.keys(EXTERNAL_SIGNAL_LINKS).sort(),
+    ['taifexNightQuote', 'taifexOpenApi', 'trumpCode', 'trumpCodeReportJson']
+  );
 });
 
 test('相容前端 workstation buildScreenshotPayload 欄位結構（closePrice、closeDate、data-price/data-date 標記）', async () => {
@@ -610,7 +589,6 @@ test('相容前端 workstation buildScreenshotPayload 欄位結構（closePrice�
     maValue: 1005.5,
     premarket: { price: 1025, direction: '漲', time: '07:12:00', deltaFormatted: '+5.00 (+0.49%)' },
     taipeiTimestamp: '2026-11-17 08:30:00',
-    contrarianNote: '8ZZ 喊多 → 反指標警示偏空留意拉回',
     document: mockDoc,
     Image: null
   });

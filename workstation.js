@@ -4,9 +4,9 @@ import { computeTechnicalIndicators, applyBaselineRule, computePriceDelta, forma
 import { parseCSVToJSON } from './shared/data-parser.js';
 import { findPremarketRecord } from './shared/premarket.js';
 import { DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeTrackedStocksCSV, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
-import { BUILTIN_STOCK_NAMES, parseFinMindStockInfo, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
+import { BUILTIN_STOCK_NAMES, TWSE_OPENAPI_ENDPOINTS, parseFinMindStockInfo, parseTwseStockDayAll, parseStockNamesPayload, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
 import { exportStrategyScreenshot } from './shared/screenshot-card.js';
-import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary, evaluateContrarian8zz } from './shared/external-signals.js';
+import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary } from './shared/external-signals.js';
 
 // ==========================================
 // 1. 台灣日期、交易日曆與安全儲存工具
@@ -16,8 +16,7 @@ const CALENDAR_UNAVAILABLE = '證交所日曆涵蓋的交易日不足，暫停�
 const STORAGE_KEYS = {
   watchlist: 'tw_strategy_watchlist_v1',
   customNames: 'tw_strategy_custom_names_v1',
-  stockDict: 'tw_strategy_finmind_dict_v1',
-  contrarian8zz: 'tw_strategy_8zz_v1'
+  stockDict: 'tw_strategy_finmind_dict_v1'
 };
 const STOCK_DICT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -212,6 +211,9 @@ const state = {
   stockNames: {},
   dynamicStockDict: {},
   stockDictLoading: false,
+  staticNamesLoaded: false,
+  twseLatestQuotes: {},
+  twseSnapshotLoaded: false,
   officialStocks: initialTrackedEntries.map(entry => ({ ...entry })),
   officialCodeSet: new Set(['TAIEX', ...initialTrackedEntries.filter(e => e.enabled !== false).map(e => e.code)]),
   watchlist: initialTrackedEntries.filter(e => e.enabled !== false).map(entry => ({ ...entry })),
@@ -233,15 +235,20 @@ const state = {
   hoveredIndex: null,
   selectedBarDate: null,
   premarket: null,
+  incidents: {
+    month: '',
+    status: 'idle',
+    title: '',
+    note: '',
+    headers: [],
+    rows: [],
+    lastCheck: ''
+  },
   externalSignals: {
     trump: null,
     trumpStatus: 'idle',
     txNight: null,
     txStatus: 'idle'
-  },
-  contrarian8zz: {
-    enabled: false,
-    stance: 'neutral'
   },
   chartData: [],
   currentBarIndex: 55
@@ -278,19 +285,6 @@ function initPersistedState() {
       const parsed = JSON.parse(savedDict);
       if (parsed?.dict && typeof parsed.dict === 'object') {
         state.dynamicStockDict = parsed.dict;
-      }
-    } catch {}
-  }
-
-  const saved8zz = storageGet(STORAGE_KEYS.contrarian8zz);
-  if (saved8zz) {
-    try {
-      const parsed = JSON.parse(saved8zz);
-      if (parsed && typeof parsed === 'object') {
-        state.contrarian8zz = {
-          enabled: Boolean(parsed.enabled),
-          stance: typeof parsed.stance === 'string' ? parsed.stance : 'neutral'
-        };
       }
     } catch {}
   }
@@ -348,30 +342,44 @@ function displayLevel(value, currency = false) {
 }
 
 function getStockMeta(code) {
-  if (code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '', isKnown: true };
+  if (code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '', market: 'twse', isKnown: true };
   const resolved = resolveStockMeta(code, {
     customNames: state.stockNames,
     presets: getPresetsMap(),
     dynamicDict: state.dynamicStockDict
   });
+  const dynEntry = state.dynamicStockDict?.[code];
+  const market = resolved?.market || (typeof dynEntry === 'object' && dynEntry?.market ? dynEntry.market : '');
   return {
     code: resolved?.code || code,
     name: resolved?.name || BUILTIN_STOCK_NAMES?.[code] || code,
     enName: resolved?.enName || '',
     sector: resolved?.sector || '台股觀測標的',
+    market,
     isKnown: Boolean(resolved?.isKnown)
   };
 }
 
 function getCurrentStock() {
   const meta = getStockMeta(state.selectedStockCode);
-  if (meta.code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '' };
+  if (meta.code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '', market: 'twse' };
   return {
     code: meta.code,
     name: meta.name,
     enName: meta.enName,
-    sector: meta.sector || '台股觀測標的'
+    sector: meta.sector || '台股觀測標的',
+    market: meta.market || ''
   };
+}
+
+function getIntradayQuoteUrl(code = state.selectedStockCode, market = '') {
+  const normalized = String(code ?? '').trim().toUpperCase();
+  if (!normalized || normalized === 'TAIEX') {
+    return 'https://mis.twse.com.tw/stock/index.jsp';
+  }
+  const _marketHint = market; // 證交所 MIS fibest.jsp 同時支援上市（tse）與上櫃（otc）個股及 ETF 即時五檔查詢
+  void _marketHint;
+  return `https://mis.twse.com.tw/stock/fibest.jsp?stock=${encodeURIComponent(normalized)}`;
 }
 
 function resolveStockSearchInput(rawInput) {
@@ -500,6 +508,99 @@ async function loadTrackedStocksConfig() {
   return state.officialStocks;
 }
 
+function mergeDynamicStockDict(incomingDict, persist = false) {
+  if (!incomingDict || typeof incomingDict !== 'object') return false;
+  let updated = 0;
+  for (const [code, info] of Object.entries(incomingDict)) {
+    if (!code || !info) continue;
+    const entry = typeof info === 'string' ? { name: info, sector: '', market: '' } : info;
+    if (!entry.name) continue;
+    const prev = typeof state.dynamicStockDict[code] === 'object' ? state.dynamicStockDict[code] : {};
+    state.dynamicStockDict[code] = {
+      name: entry.name || prev.name || code,
+      sector: entry.sector || prev.sector || '',
+      market: entry.market || prev.market || ''
+    };
+    updated++;
+  }
+  if (updated > 0) {
+    if (persist) {
+      storageSet(STORAGE_KEYS.stockDict, JSON.stringify({ savedAt: Date.now(), dict: state.dynamicStockDict }));
+    }
+    renderPresetButtons();
+    renderWatchlistModal();
+    renderSummaryBanner();
+    renderMainChartSVG();
+    updateStockSuggestions(document.getElementById('custom-stock-input')?.value ?? '');
+    updateWatchlistCodePreview();
+  }
+  return updated > 0;
+}
+
+async function loadStaticStockNames() {
+  if (typeof fetch !== 'function' || typeof parseStockNamesPayload !== 'function') return state.dynamicStockDict;
+  try {
+    const response = await fetch('./data/tw-stock-names.json', { cache: 'no-cache' });
+    if (!response.ok) return state.dynamicStockDict;
+    const payload = await response.json();
+    const parsed = parseStockNamesPayload(payload);
+    if (parsed && typeof parsed === 'object') {
+      let added = 0;
+      for (const [code, info] of Object.entries(parsed)) {
+        if (!code || !info) continue;
+        const entry = typeof info === 'string' ? { name: info, sector: '', market: '' } : info;
+        if (!entry.name) continue;
+        const existing = state.dynamicStockDict[code];
+        if (!existing || !existing.name) {
+          state.dynamicStockDict[code] = {
+            name: entry.name,
+            sector: entry.sector || '',
+            market: entry.market || ''
+          };
+          added++;
+        } else if (typeof existing === 'object') {
+          if (!existing.sector && entry.sector) existing.sector = entry.sector;
+          if (!existing.market && entry.market) existing.market = entry.market;
+        }
+      }
+      state.staticNamesLoaded = true;
+      if (added > 0) {
+        renderPresetButtons();
+        renderWatchlistModal();
+        renderSummaryBanner();
+        renderMainChartSVG();
+        updateStockSuggestions(document.getElementById('custom-stock-input')?.value ?? '');
+        updateWatchlistCodePreview();
+      }
+    }
+  } catch {}
+  return state.dynamicStockDict;
+}
+
+async function loadTwseOpenApiSnapshot() {
+  if (typeof fetch !== 'function' || typeof parseTwseStockDayAll !== 'function') return null;
+  const endpoint = TWSE_OPENAPI_ENDPOINTS?.stockDayAll || 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL';
+  try {
+    const response = await fetch(endpoint, {
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+    });
+    if (!response.ok) return null;
+    const rows = await response.json();
+    const parsed = parseTwseStockDayAll(rows);
+    if (parsed?.quotes && typeof parsed.quotes === 'object') {
+      Object.assign(state.twseLatestQuotes, parsed.quotes);
+    }
+    if (parsed?.dict && typeof parsed.dict === 'object') {
+      mergeDynamicStockDict(parsed.dict, true);
+    }
+    state.twseSnapshotLoaded = true;
+    renderSummaryBanner();
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 async function loadFinMindStockDict() {
   if (state.stockDictLoading || typeof fetch !== 'function') return state.dynamicStockDict;
   const cachedRaw = storageGet(STORAGE_KEYS.stockDict);
@@ -507,7 +608,7 @@ async function loadFinMindStockDict() {
     try {
       const cached = JSON.parse(cachedRaw);
       if (cached?.dict && typeof cached.dict === 'object' && Object.keys(cached.dict).length > 0) {
-        state.dynamicStockDict = cached.dict;
+        mergeDynamicStockDict(cached.dict, false);
         if (Date.now() - Number(cached.savedAt || 0) < STOCK_DICT_TTL_MS) {
           return state.dynamicStockDict;
         }
@@ -526,12 +627,7 @@ async function loadFinMindStockDict() {
     if (Array.isArray(payload?.data) && payload.data.length) {
       const parsed = parseFinMindStockInfo(payload.data);
       if (parsed && Object.keys(parsed).length > 0) {
-        state.dynamicStockDict = parsed;
-        storageSet(STORAGE_KEYS.stockDict, JSON.stringify({ savedAt: Date.now(), dict: parsed }));
-        renderPresetButtons();
-        renderSummaryBanner();
-        renderMainChartSVG();
-        updateStockSuggestions();
+        mergeDynamicStockDict(parsed, true);
       }
     }
   } catch {} finally {
@@ -684,10 +780,50 @@ function setWatchlistFeedback(message) {
   el.textContent = message || '';
 }
 
+function updateWatchlistCodePreview(rawInput) {
+  const codeInput = document.getElementById('watchlist-add-code');
+  const nameInput = document.getElementById('watchlist-add-name');
+  const previewEl = document.getElementById('watchlist-code-preview');
+  const query = rawInput !== undefined ? String(rawInput) : String(codeInput?.value ?? '');
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (nameInput) nameInput.placeholder = '自訂中文名稱（選填）';
+    if (previewEl) {
+      previewEl.hidden = true;
+      previewEl.textContent = '';
+    }
+    return;
+  }
+  const resolved = resolveStockSearchInput(trimmed);
+  if (resolved && resolved.code !== 'TAIEX' && resolved.name && resolved.name !== resolved.code) {
+    if (nameInput) nameInput.placeholder = `自動帶入：${resolved.name}`;
+    if (previewEl) {
+      previewEl.hidden = false;
+      const sectorTag = resolved.sector && resolved.sector !== '台股觀測標的' ? ` · ${resolved.sector}` : '';
+      previewEl.textContent = `對應中文股名：${resolved.code} ${resolved.name}${sectorTag}`;
+    }
+  } else if (resolved && resolved.code === 'TAIEX') {
+    if (nameInput) nameInput.placeholder = '大盤已固定保留於首項';
+    if (previewEl) {
+      previewEl.hidden = false;
+      previewEl.textContent = '台灣加權指數（TAIEX）已固定列於導覽列首顆按鈕。';
+    }
+  } else {
+    if (nameInput) nameInput.placeholder = '請輸入自訂中文名稱';
+    if (previewEl) {
+      previewEl.hidden = false;
+      previewEl.textContent = resolved?.code
+        ? `代號 ${resolved.code}：尚未查得內建中文名稱，可於右側輸入自訂股名`
+        : '尚未匹配到對應代號或中文股名';
+    }
+  }
+}
+
 function openWatchlistModal() {
   const modal = document.getElementById('watchlist-modal');
   if (!modal) return;
   setWatchlistFeedback('');
+  updateWatchlistCodePreview();
   renderWatchlistModal();
   modal.hidden = false;
 }
@@ -978,6 +1114,30 @@ async function loadStockBars(params) {
   return payload.data;
 }
 
+function buildCandleFromTwseQuote(quote, today) {
+  if (!quote || !Number.isFinite(quote.close) || quote.close <= 0) return null;
+  const rawDate = quote.date && /^\d{4}-\d{2}-\d{2}$/.test(quote.date) && quote.date <= today
+    ? quote.date
+    : today;
+  const close = Number(quote.close);
+  const open = Number.isFinite(quote.open) && quote.open > 0 ? Number(quote.open) : close;
+  const high = Number.isFinite(quote.high) && quote.high >= Math.max(open, close)
+    ? Number(quote.high)
+    : Math.max(open, close);
+  const low = Number.isFinite(quote.low) && quote.low > 0 && quote.low <= Math.min(open, close)
+    ? Number(quote.low)
+    : Math.min(open, close);
+  const volume = Number.isFinite(quote.volume) ? Math.round(quote.volume / 1000) : 0;
+  return {
+    date: calendar.formatToSlashDate(rawDate),
+    open,
+    high,
+    low,
+    close,
+    volume
+  };
+}
+
 async function fetchRealTaiwanStockData(code) {
   const request = ++state.quoteRequest;
   state.quoteStatus = 'loading';
@@ -985,9 +1145,30 @@ async function fetchRealTaiwanStockData(code) {
 
   const startDate = calendar.shiftDate(todayInTaipei(), -260);
   const params = new URLSearchParams({ dataset: 'TaiwanStockPrice', data_id: code, start_date: startDate });
+  const index = code === 'TAIEX';
+
+  const tryApplyTwseFallback = async () => {
+    if (index) return false;
+    let twseQuote = state.twseLatestQuotes[code];
+    if (!twseQuote && !state.twseSnapshotLoaded) {
+      await loadTwseOpenApiSnapshot();
+      twseQuote = state.twseLatestQuotes[code];
+    }
+    if (request !== state.quoteRequest) return true;
+    const fallbackBar = buildCandleFromTwseQuote(twseQuote, todayInTaipei());
+    if (!fallbackBar) return false;
+    const merged = new Map();
+    for (const bar of state.liveCandlesMap[code] ?? []) {
+      merged.set(bar.date, bar);
+    }
+    merged.set(fallbackBar.date, fallbackBar);
+    state.liveCandlesMap[code] = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+    delete state.manualPrices.RECENT_FORECAST[code];
+    state.quoteStatus = 'ready';
+    return true;
+  };
 
   try {
-    const index = code === 'TAIEX';
     const rows = index ? await loadIndexBars() : await loadStockBars(params);
     if (!Array.isArray(rows)) throw new Error('行情格式異常');
     if (request !== state.quoteRequest) return;
@@ -1008,6 +1189,14 @@ async function fetchRealTaiwanStockData(code) {
         date, open, high, low, close, volume: index ? null : (Number.isFinite(volume) ? Math.round(volume / 1000) : 0)
       });
     }
+
+    if (!index && state.twseLatestQuotes[code]) {
+      const twseBar = buildCandleFromTwseQuote(state.twseLatestQuotes[code], today);
+      if (twseBar && !candles.has(twseBar.date)) {
+        candles.set(twseBar.date, twseBar);
+      }
+    }
+
     if (candles.size) {
       for (const bar of state.liveCandlesMap[code] ?? []) {
         if (bar.date >= calendar.formatToSlashDate(startDate) && !candles.has(bar.date)) candles.set(bar.date, bar);
@@ -1015,12 +1204,16 @@ async function fetchRealTaiwanStockData(code) {
       state.liveCandlesMap[code] = [...candles.values()].sort((a, b) => a.date.localeCompare(b.date));
       delete state.manualPrices.RECENT_FORECAST[code];
       state.quoteStatus = 'ready';
-    } else {
+    } else if (!(await tryApplyTwseFallback())) {
+      if (request !== state.quoteRequest) return;
       state.quoteStatus = 'not-found';
     }
   } catch {
     if (request !== state.quoteRequest) return;
-    state.quoteStatus = 'error';
+    if (!(await tryApplyTwseFallback())) {
+      if (request !== state.quoteRequest) return;
+      state.quoteStatus = 'error';
+    }
   }
 
   state.hoveredIndex = null;
@@ -1084,13 +1277,188 @@ async function loadExternalSignals() {
   await Promise.allSettled([trumpTask, txTask]);
 }
 
-function setContrarian8zz(enabled, stance = state.contrarian8zz.stance) {
-  state.contrarian8zz = {
-    enabled: Boolean(enabled),
-    stance: stance || 'neutral'
-  };
-  storageSet(STORAGE_KEYS.contrarian8zz, JSON.stringify(state.contrarian8zz));
-  renderExternalSignalsPanel();
+function getIncidentMonths(baseDate = todayInTaipei()) {
+  const currentMonth = String(baseDate ?? '').slice(0, 7) || '2026-12';
+  const months = [];
+  let cursor = currentMonth + '-01';
+  for (let i = 0; i < 6; i++) {
+    const ym = cursor.slice(0, 7);
+    if (!months.includes(ym)) months.push(ym);
+    if (ym <= '2026-11') break;
+    cursor = calendar.shiftDate(ym + '-01', -1).slice(0, 7) + '-01';
+  }
+  if (!months.includes('2026-11')) months.push('2026-11');
+  return months;
+}
+
+function formatIncidentCellHtml(rawCell) {
+  const escaped = escapeHtmlAttr(rawCell);
+  return escaped.replace(
+    /\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-sky-300 underline hover:text-sky-200">$1 ↗</a>'
+  );
+}
+
+function parseIncidentsMarkdown(markdown) {
+  const lines = String(markdown ?? '').split(/\r?\n/);
+  let title = '';
+  let note = '';
+  let headers = [];
+  const rows = [];
+
+  for (const rawLine of lines) {
+    const cleaned = rawLine.replace(/<!--[\s\S]*?-->/g, '').trim();
+    if (!cleaned) continue;
+    if (cleaned.startsWith('#')) {
+      title = cleaned.replace(/^#+\s*/, '').trim();
+      continue;
+    }
+    if (!cleaned.startsWith('|')) {
+      if (!note) note = cleaned;
+      continue;
+    }
+    const cells = cleaned
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map(c => c.trim());
+    if (!cells.length || cells.every(c => /^:?-+:?$/.test(c))) continue;
+    if (!headers.length) {
+      headers = cells;
+    } else {
+      rows.push(cells);
+    }
+  }
+  return { title, note, headers, rows };
+}
+
+async function loadIncidentsReport(month) {
+  const targetMonth = month || state.incidents.month || todayInTaipei().slice(0, 7);
+  state.incidents.month = targetMonth;
+  state.incidents.status = 'loading';
+  renderIncidentsModal();
+
+  if (typeof fetch !== 'function') {
+    state.incidents.status = 'error';
+    renderIncidentsModal();
+    return;
+  }
+
+  try {
+    const [mdRes, checkRes] = await Promise.all([
+      fetch(`./data/tracking-incidents/${targetMonth}.md`, { cache: 'no-cache' }),
+      fetch('./data/tracking-incidents/last-check.txt', { cache: 'no-cache' }).catch(() => null)
+    ]);
+    if (checkRes?.ok) {
+      state.incidents.lastCheck = (await checkRes.text()).trim();
+    }
+    if (mdRes.status === 404) {
+      state.incidents.headers = [];
+      state.incidents.rows = [];
+      state.incidents.status = 'empty';
+    } else if (!mdRes.ok) {
+      throw new Error(`HTTP ${mdRes.status}`);
+    } else {
+      const parsed = parseIncidentsMarkdown(await mdRes.text());
+      state.incidents.title = parsed.title;
+      state.incidents.note = parsed.note;
+      state.incidents.headers = parsed.headers;
+      state.incidents.rows = parsed.rows;
+      state.incidents.status = parsed.rows.length ? 'ready' : 'empty';
+    }
+  } catch {
+    state.incidents.status = 'error';
+  }
+  renderIncidentsModal();
+}
+
+function openIncidentsModal(month) {
+  const modal = document.getElementById('incidents-modal');
+  if (!modal) return Promise.resolve();
+  modal.hidden = false;
+  return loadIncidentsReport(month || state.incidents.month || todayInTaipei().slice(0, 7));
+}
+
+function closeIncidentsModal() {
+  const modal = document.getElementById('incidents-modal');
+  if (!modal) return;
+  modal.hidden = true;
+}
+
+function renderIncidentsModal() {
+  const selectEl = document.getElementById('incidents-month-select');
+  const lastCheckEl = document.getElementById('incidents-last-check');
+  const statusEl = document.getElementById('incidents-status');
+  const tableContainer = document.getElementById('incidents-table-container');
+  if (!tableContainer) return;
+
+  const months = getIncidentMonths(todayInTaipei());
+  const activeMonth = state.incidents.month || months[0];
+  if (!months.includes(activeMonth)) months.unshift(activeMonth);
+  if (selectEl) {
+    selectEl.innerHTML = months
+      .map(m => `<option value="${escapeHtmlAttr(m)}"${m === activeMonth ? ' selected' : ''}>${escapeHtmlAttr(m)}</option>`)
+      .join('');
+    selectEl.value = activeMonth;
+  }
+  if (lastCheckEl) {
+    lastCheckEl.textContent = state.incidents.lastCheck ? `最近稽核日：${state.incidents.lastCheck}` : '';
+  }
+
+  if (state.incidents.status === 'loading') {
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.textContent = `載入 ${activeMonth} 排程異常紀錄中…`;
+    }
+    tableContainer.innerHTML = '';
+    return;
+  }
+  if (state.incidents.status === 'error') {
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.textContent = `無法讀取 ${activeMonth} 排程異常紀錄，請稍後再試或點右上角開啟 GitHub 原始目錄。`;
+    }
+    tableContainer.innerHTML = '';
+    return;
+  }
+  if (state.incidents.status === 'empty' || !state.incidents.rows.length) {
+    if (statusEl) statusEl.hidden = true;
+    tableContainer.innerHTML = `<p class="p-4 text-center text-slate-400">${escapeHtmlAttr(activeMonth)} 目前尚無排程異常紀錄。</p>`;
+    return;
+  }
+
+  if (statusEl) statusEl.hidden = true;
+  const headers = state.incidents.headers.length
+    ? state.incidents.headers
+    : ['交易日或執行日', '工作', '狀態', '證據時間', '詳情'];
+  const thead = headers
+    .map(h => `<th class="whitespace-nowrap border-b border-slate-800 px-3 py-2 text-left font-semibold text-slate-300">${escapeHtmlAttr(h)}</th>`)
+    .join('');
+  const tbody = state.incidents.rows
+    .map(row => {
+      const tds = headers.map((_, idx) => {
+        const val = row[idx] ?? '';
+        if (idx === 2) {
+          const badge = val.includes('已齊')
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+            : val.includes('延遲')
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+          return `<td class="whitespace-nowrap border-b border-slate-800/70 px-3 py-2"><span class="rounded border px-1.5 py-0.5 text-[11px] font-medium ${badge}">${escapeHtmlAttr(val)}</span></td>`;
+        }
+        const mono = idx === 0 || idx === 3 ? ' font-mono text-slate-300 whitespace-nowrap' : ' text-slate-200';
+        return `<td class="border-b border-slate-800/70 px-3 py-2${mono}">${formatIncidentCellHtml(val)}</td>`;
+      }).join('');
+      return `<tr class="hover:bg-slate-900/60">${tds}</tr>`;
+    })
+    .join('');
+
+  tableContainer.innerHTML = `
+    <table class="w-full border-collapse text-xs">
+      <thead class="bg-slate-900/80">${thead}</thead>
+      <tbody>${tbody}</tbody>
+    </table>
+  `;
 }
 
 function renderExternalSignalsPanel() {
@@ -1098,8 +1466,6 @@ function renderExternalSignalsPanel() {
   if (trumpLink && EXTERNAL_SIGNAL_LINKS?.trumpCode) trumpLink.href = EXTERNAL_SIGNAL_LINKS.trumpCode;
   const txLink = document.getElementById('taifex-night-link');
   if (txLink && EXTERNAL_SIGNAL_LINKS?.taifexNightQuote) txLink.href = EXTERNAL_SIGNAL_LINKS.taifexNightQuote;
-  const baniniLink = document.getElementById('banini-tracker-link');
-  if (baniniLink && EXTERNAL_SIGNAL_LINKS?.baniniTracker) baniniLink.href = EXTERNAL_SIGNAL_LINKS.baniniTracker;
 
   // (a) Trump Code
   const trumpSummaryEl = document.getElementById('trump-code-summary');
@@ -1151,25 +1517,6 @@ function renderExternalSignalsPanel() {
       txSummaryEl.style.color = '#cbd5e1';
       txMetaEl.textContent = '台指期（TX）盤後時段 15:00–次日 05:00';
     }
-  }
-
-  // (c) 8ZZ 反指標對作檢視
-  const toggleEl = document.getElementById('contrarian-8zz-toggle');
-  const stanceEl = document.getElementById('contrarian-8zz-stance');
-  const statusEl = document.getElementById('contrarian-8zz-status');
-  if (toggleEl) toggleEl.checked = Boolean(state.contrarian8zz.enabled);
-  if (stanceEl) stanceEl.value = state.contrarian8zz.stance || 'neutral';
-  if (statusEl) {
-    const result = evaluateContrarian8zz({
-      enabled: state.contrarian8zz.enabled,
-      stance: state.contrarian8zz.stance
-    });
-    const headline = result?.headline || result?.contrarianReading || '';
-    const summary = result?.summary || '';
-    statusEl.textContent = state.contrarian8zz.enabled && summary
-      ? `${headline} — ${summary}`
-      : headline;
-    statusEl.style.color = state.contrarian8zz.enabled ? '#fcd34d' : '#94a3b8';
   }
 }
 
@@ -1376,7 +1723,8 @@ function findRecordedClose(rows, today, code) {
 }
 
 function latestCloseForStock(today) {
-  const history = state.liveCandlesMap[state.selectedStockCode] ?? [];
+  const code = state.selectedStockCode;
+  const history = state.liveCandlesMap[code] ?? [];
   const last = history.findLast(bar => bar.date.replaceAll('/', '-') <= today);
   let latest = null;
   if (last) {
@@ -1390,7 +1738,24 @@ function latestCloseForStock(today) {
       source: isMarketIndex() ? '證交所日 K' : 'FinMind 日 K'
     };
   }
-  const recorded = state.premarket?.code === state.selectedStockCode ? state.premarket.close : null;
+  const twseQuote = !isMarketIndex() ? state.twseLatestQuotes[code] : null;
+  if (twseQuote && Number.isFinite(twseQuote.close) && twseQuote.close > 0) {
+    const quoteDate = twseQuote.date && /^\d{4}-\d{2}-\d{2}$/.test(twseQuote.date) ? twseQuote.date : today;
+    if (quoteDate <= today && (!latest || quoteDate > latest.date || (quoteDate === latest.date && latest.change === null))) {
+      const impliedPrev = Number.isFinite(twseQuote.change)
+        ? twseQuote.close - twseQuote.change
+        : safeNumber(history.findLast(b => b.date.replaceAll('/', '-') < quoteDate)?.close);
+      const delta = computePriceDelta(twseQuote.close, impliedPrev);
+      latest = {
+        date: quoteDate,
+        price: twseQuote.close,
+        change: delta.change ?? safeNumber(twseQuote.change),
+        changePct: delta.changePct,
+        source: '證交所 OpenAPI'
+      };
+    }
+  }
+  const recorded = state.premarket?.code === code ? state.premarket.close : null;
   if (recorded && recorded.date <= today && (!latest || recorded.date > latest.date)) latest = recorded;
   return latest;
 }
@@ -1515,7 +1880,16 @@ function renderSummaryBanner() {
   if (addBtn) {
     const canQuickAdd = !isMarketIndex() && !isInWatchlist(stock.code);
     addBtn.hidden = !canQuickAdd;
-    if (canQuickAdd) addBtn.textContent = `＋將 ${stock.code} 加入觀察`;
+    if (canQuickAdd) addBtn.textContent = `＋加入觀察（${formatStockLabel(stock.code, stock.name)}）`;
+  }
+
+  const intradayLink = document.getElementById('intraday-quote-link');
+  if (intradayLink) {
+    intradayLink.href = getIntradayQuoteUrl(stock.code, stock.market);
+    intradayLink.textContent = isMarketIndex() ? '大盤盤中行情 ↗' : `盤中行情（${stock.code}）↗`;
+    intradayLink.title = isMarketIndex()
+      ? '另開證交所基本市況報導大盤即時頁'
+      : `另開證交所基本市況報導 ${formatStockLabel(stock.code, stock.name)} 五檔即時頁`;
   }
 
   let latest;
@@ -2339,10 +2713,6 @@ function buildScreenshotPayload() {
     ? formatPriceDelta(state.premarket.delta?.change, state.premarket.delta?.changePct, { isIndex: isMarketIndex() })
     : null;
 
-  const contrarianInfo = state.contrarian8zz.enabled
-    ? evaluateContrarian8zz({ enabled: true, stance: state.contrarian8zz.stance })
-    : null;
-
   const filePrefix = formatStockFilePrefix(stock.code, stock.name);
 
   return {
@@ -2379,10 +2749,6 @@ function buildScreenshotPayload() {
     capturedAt: clock.timestamp,
     taipeiTimestamp: clock.timestamp,
     granvillePoints: summaryPoints,
-    contrarian8zz: contrarianInfo,
-    contrarianNote: contrarianInfo
-      ? (contrarianInfo.screenshotTag || contrarianInfo.contrarianReading || contrarianInfo.headline || '')
-      : '',
     filename: `${filePrefix}_葛蘭碧策略圖卡_${clock.date}.png`
   };
 }
@@ -2417,9 +2783,16 @@ async function triggerStrategyScreenshot(mode = 'download') {
 // ==========================================
 window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', event => {
-    const modal = document.getElementById('watchlist-modal');
-    if (modal && !modal.hidden && event.target === modal) {
+    if (event.target?.closest?.('a[href]')) return;
+
+    const watchlistModal = document.getElementById('watchlist-modal');
+    if (watchlistModal && !watchlistModal.hidden && event.target === watchlistModal) {
       closeWatchlistModal();
+      return;
+    }
+    const incidentsModal = document.getElementById('incidents-modal');
+    if (incidentsModal && !incidentsModal.hidden && event.target === incidentsModal) {
+      closeIncidentsModal();
       return;
     }
 
@@ -2429,6 +2802,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (button.id === 'open-watchlist-btn') openWatchlistModal();
     else if (button.id === 'close-watchlist-btn') closeWatchlistModal();
+    else if (button.id === 'open-incidents-btn') openIncidentsModal();
+    else if (button.id === 'close-incidents-btn') closeIncidentsModal();
     else if (button.id === 'add-current-stock-btn') {
       const stock = getCurrentStock();
       const res = addWatchlistStock(stock.code, stock.name);
@@ -2468,17 +2843,17 @@ window.addEventListener('DOMContentLoaded', () => {
     if (target?.dataset?.watchlistName) {
       updateWatchlistStockName(target.dataset.watchlistName, target.value);
       setWatchlistFeedback(`已更新 ${target.dataset.watchlistName} 名稱。`);
-    } else if (target?.id === 'contrarian-8zz-toggle' || target?.id === 'contrarian-8zz-stance') {
-      const toggle = document.getElementById('contrarian-8zz-toggle');
-      const stance = document.getElementById('contrarian-8zz-stance');
-      setContrarian8zz(Boolean(toggle?.checked), stance?.value || 'neutral');
+    } else if (target?.id === 'incidents-month-select') {
+      loadIncidentsReport(target.value);
     }
   });
 
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-      const modal = document.getElementById('watchlist-modal');
-      if (modal && !modal.hidden) closeWatchlistModal();
+      const watchlistModal = document.getElementById('watchlist-modal');
+      if (watchlistModal && !watchlistModal.hidden) closeWatchlistModal();
+      const incidentsModal = document.getElementById('incidents-modal');
+      if (incidentsModal && !incidentsModal.hidden) closeIncidentsModal();
     }
   });
 
@@ -2560,6 +2935,10 @@ window.addEventListener('DOMContentLoaded', () => {
   const wlNameInput = document.getElementById('watchlist-add-name');
   wlCodeInput?.addEventListener?.('input', () => {
     updateStockSuggestions(wlCodeInput.value);
+    updateWatchlistCodePreview(wlCodeInput.value);
+  });
+  wlCodeInput?.addEventListener?.('focus', () => {
+    updateWatchlistCodePreview(wlCodeInput.value);
   });
   document.getElementById('watchlist-add-form')?.addEventListener?.('submit', (event) => {
     event.preventDefault();
@@ -2570,6 +2949,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (result.ok) {
       if (wlCodeInput) wlCodeInput.value = '';
       if (wlNameInput) wlNameInput.value = '';
+      updateWatchlistCodePreview('');
     }
   });
   document.getElementById('watchlist-import-file')?.addEventListener?.('change', async (event) => {
@@ -2605,6 +2985,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   updateStockSuggestions('');
   loadTrackedStocksConfig();
+  loadStaticStockNames();
+  loadTwseOpenApiSnapshot();
   loadFinMindStockDict();
   loadExternalSignals();
   selectStock(state.selectedStockCode);

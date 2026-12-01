@@ -4,7 +4,7 @@
  */
 
 export const EXTERNAL_SIGNAL_DISCLAIMER =
-  '外部訊號、台指期夜盤與社群反指標僅供盤前輔助觀察，完全獨立且不影響正式 workstation-ma20-v2 預測模型。';
+  '外部訊號與台指期夜盤僅供盤前輔助觀察，完全獨立且不影響正式 workstation-ma20-v2 預測模型。';
 
 /**
  * 外部公開多空參考連結（純淨直連網址，嚴禁夾帶任何第三方轉址參數）。
@@ -13,8 +13,7 @@ export const EXTERNAL_SIGNAL_LINKS = Object.freeze({
   trumpCode: 'https://trumpcode.washinmura.jp/',
   trumpCodeReportJson: 'https://raw.githubusercontent.com/sstklen/trump-code/main/data/daily_report.json',
   taifexNightQuote: 'https://mis.taifex.com.tw/futures/AfterHoursSession/EquityIndices/FuturesDomestic/',
-  taifexOpenApi: 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut',
-  baniniTracker: 'https://hansai-art.github.io/8zz-banini-tracker/'
+  taifexOpenApi: 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'
 });
 
 /** @param {number} value @returns {number} */
@@ -495,134 +494,5 @@ export function parseTxNightSummary(raw) {
     sourceLabel,
     contractMonth: best.contractMonth || null,
     available: true
-  };
-}
-
-/**
- * 正規化社群／8ZZ 原始多空表態。
- * @param {unknown} input
- * @returns {{stance: 'BULL'|'BEAR'|'NONE', label: '看多'|'看空'|'未表態'}}
- */
-function normalizeCommunityStance(input) {
-  if (typeof input !== 'string' || !input.trim()) {
-    return { stance: 'NONE', label: '未表態' };
-  }
-  const v = input.trim().toLowerCase();
-  if (v === 'bull' || v === 'bullish' || v === 'long' || v === 'up' || v.includes('多')) {
-    return { stance: 'BULL', label: '看多' };
-  }
-  if (v === 'bear' || v === 'bearish' || v === 'short' || v === 'down' || v.includes('空')) {
-    return { stance: 'BEAR', label: '看空' };
-  }
-  return { stance: 'NONE', label: '未表態' };
-}
-
-/**
- * 潔淨室「8ZZ 反指標」反向檢視輔助計算（MIT 原創實作，完全隔離於正式預測模型）。
- * @param {{
- *   enabled?: boolean,
- *   contrarianEnabled?: boolean,
- *   active?: boolean,
- *   sentiment?: string|null,
- *   stance?: string|null,
- *   direction?: string|null
- * }|null} [options]
- * @returns {{
- *   enabled: boolean,
- *   rawStance: 'BULL'|'BEAR'|'NONE',
- *   rawLabel: '看多'|'看空'|'未表態',
- *   contrarianBias: 'BEAR'|'BULL'|'NEUTRAL',
- *   contrarianLabel: string,
- *   contrarianReading: string,
- *   label: string,
- *   headline: string,
- *   summary: string,
- *   screenshotTag: string|null,
- *   disclaimer: string,
- *   isolatedFromOfficialModel: true,
- *   trackerUrl: string
- * }}
- */
-export function evaluateContrarian8zz(options = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
-  const enabled = Boolean(opts.enabled ?? opts.contrarianEnabled ?? opts.active ?? false);
-  const { stance: rawStance, label: rawLabel } = normalizeCommunityStance(
-    opts.sentiment ?? opts.stance ?? opts.direction ?? ''
-  );
-
-  if (!enabled) {
-    const headline = rawStance === 'NONE'
-      ? '8ZZ 反指標反向檢視未啟用'
-      : `8ZZ 原始風向紀錄：${rawLabel}（反向檢視未啟用）`;
-    return {
-      enabled: false,
-      rawStance,
-      rawLabel,
-      contrarianBias: 'NEUTRAL',
-      contrarianLabel: '反向檢視關閉',
-      contrarianReading: headline,
-      label: '反向檢視關閉',
-      headline,
-      summary: '開啟「反指標反向檢視」並選擇當前社群多空表態後，可顯示反向情緒警示供策略對照。',
-      screenshotTag: null,
-      disclaimer: EXTERNAL_SIGNAL_DISCLAIMER,
-      isolatedFromOfficialModel: true,
-      trackerUrl: EXTERNAL_SIGNAL_LINKS.baniniTracker
-    };
-  }
-
-  if (rawStance === 'BULL') {
-    const headline = '8ZZ 喊多 → 反指標警示偏空留意拉回';
-    return {
-      enabled: true,
-      rawStance: 'BULL',
-      rawLabel: '看多',
-      contrarianBias: 'BEAR',
-      contrarianLabel: '反指標警示偏空',
-      contrarianReading: headline,
-      label: '反指標警示偏空',
-      headline,
-      summary: '社群情緒集中看多時，反向對作視角提示提防短線過熱追高風險，宜對照 S4 正乖離與上影線訊號分批調節。',
-      screenshotTag: '8ZZ反指標參考：喊多 → 反指標警示偏空留意拉回（非正式模型）',
-      disclaimer: EXTERNAL_SIGNAL_DISCLAIMER,
-      isolatedFromOfficialModel: true,
-      trackerUrl: EXTERNAL_SIGNAL_LINKS.baniniTracker
-    };
-  }
-
-  if (rawStance === 'BEAR') {
-    const headline = '8ZZ 喊空 → 反指標觀察偏多止穩契機';
-    return {
-      enabled: true,
-      rawStance: 'BEAR',
-      rawLabel: '看空',
-      contrarianBias: 'BULL',
-      contrarianLabel: '反指標觀察偏多',
-      contrarianReading: headline,
-      label: '反指標觀察偏多',
-      headline,
-      summary: '社群情緒恐慌看空時，反向對作視角提示留意超跌止穩契機，宜搭配 B4 負乖離或均線支撐確認後再評估。',
-      screenshotTag: '8ZZ反指標參考：喊空 → 反指標觀察偏多止穩契機（非正式模型）',
-      disclaimer: EXTERNAL_SIGNAL_DISCLAIMER,
-      isolatedFromOfficialModel: true,
-      trackerUrl: EXTERNAL_SIGNAL_LINKS.baniniTracker
-    };
-  }
-
-  const headline = '8ZZ 未表態 → 暫無反指標對作訊號，回歸均線紀律';
-  return {
-    enabled: true,
-    rawStance: 'NONE',
-    rawLabel: '未表態',
-    contrarianBias: 'NEUTRAL',
-    contrarianLabel: '暫無反向訊號',
-    contrarianReading: headline,
-    label: '暫無反向訊號',
-    headline,
-    summary: '目前已開啟反向檢視，請選擇社群最新多空風向（看多／看空）；未表態時以均線與布林通道客觀訊號為主。',
-    screenshotTag: '8ZZ反指標參考：未表態（回歸均線紀律）',
-    disclaimer: EXTERNAL_SIGNAL_DISCLAIMER,
-    isolatedFromOfficialModel: true,
-    trackerUrl: EXTERNAL_SIGNAL_LINKS.baniniTracker
   };
 }
