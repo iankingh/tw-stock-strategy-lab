@@ -1,0 +1,38 @@
+[
+  {
+    "code": "2312",
+    "name": "金寶",
+    "enName": "Kinpo Electronics",
+    "sector": "電子代工 / AI 伺服器電源題材",
+    "startDate": "2026-11-26",
+    "endDate": "2026-12-02",
+    "enabled": true,
+    "basePrice": 28.5,
+    "peakPrice": 36.8,
+    "dipPrice": 26.2
+  },
+  {
+    "code": "2317",
+    "name": "鴻海",
+    "enName": "Foxconn",
+    "sector": "AI 伺服器機櫃 / 電子代工龍頭",
+    "startDate": "2026-11-26",
+    "endDate": "2026-12-02",
+    "enabled": true,
+    "basePrice": 175.0,
+    "peakPrice": 222.0,
+    "dipPrice": 165.0
+  },
+  {
+    "code": "2603",
+    "name": "長榮",
+    "enName": "Evergreen Marine",
+    "sector": "航運高股息景氣股",
+    "startDate": "2026-11-26",
+    "endDate": "2026-12-02",
+    "enabled": true,
+    "basePrice": 188.0,
+    "peakPrice": 242.0,
+    "dipPrice": 176.0
+  }
+]

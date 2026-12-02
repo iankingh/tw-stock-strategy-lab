@@ -3,7 +3,7 @@ import { forecastClosePath } from './shared/forecast-model.js';
 import { computeTechnicalIndicators, applyBaselineRule, computePriceDelta, formatPriceDelta, scoreGranvilleRule, summarizeGranvillePoints, GRANVILLE_RULE_ORDER } from './shared/indicators.js';
 import { parseCSVToJSON } from './shared/data-parser.js';
 import { findPremarketRecord } from './shared/premarket.js';
-import { activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeTrackedStocksCSV, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
+import { activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeStockList, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
 import { BUILTIN_STOCK_NAMES, TWSE_OPENAPI_ENDPOINTS, parseFinMindStockInfo, parseTwseStockDayAll, parseStockNamesPayload, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
 import { exportStrategyScreenshot } from './shared/screenshot-card.js';
 import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary } from './shared/external-signals.js';
@@ -751,10 +751,9 @@ function importWatchlistFromText(text) {
 function exportWatchlistFile(format) {
   const isCsv = format === 'csv';
   const presets = getPresetsMap();
-  const entries = state.watchlist.map(item => ({ ...item, name: getStockMeta(item.code, presets).name }));
-  const body = isCsv
-    ? '\uFEFF' + serializeTrackedStocksCSV(entries).replace(/^\uFEFF/, '')
-    : serializeTrackedStocksJSON(entries);
+  const entries = state.watchlist.filter(item => item.enabled !== false)
+    .map(item => ({ code: item.code, name: getStockMeta(item.code, presets).name }));
+  const body = (isCsv ? '\uFEFF' : '') + serializeStockList(entries, format);
   const mime = isCsv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
   const filename = isCsv ? 'tracked-stocks.csv' : 'tracked-stocks.json';
   triggerBlobDownload(new Blob([body], { type: mime }), filename);

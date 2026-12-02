@@ -65,13 +65,10 @@ node scripts/daily-price-tracking.mjs check-recovery
 
 預設排程與工作站初始觀察清單集中定義於 [data/tracked-stocks.json](../data/tracked-stocks.json)，由排程腳本（[scripts/price-tracking-market.mjs](../scripts/price-tracking-market.mjs)、[scripts/daily-price-tracking.mjs](../scripts/daily-price-tracking.mjs)）與前端工作站共用 [shared/tracked-stocks.js](../shared/tracked-stocks.js) 解析：
 
-1. **直接編輯 `data/tracked-stocks.json`**：於 `stocks` 陣列新增或調整個股項目：
-   - `code`：台股或 ETF 代號（如 `"2454"`、`"0050"`、`"00679B"`）。若未填 `name` 或 `sector`，系統會自動由 [shared/stock-dict.js](../shared/stock-dict.js) 內建字典補齊中文名稱與產業分類。
-   - `startDate`：**排程與稽核啟用日（`YYYY-MM-DD`，台灣時間）**。新增正式排程追蹤標的時，請填寫生效當日或下一個交易日（例如 `"2026-12-01"`），使 `activeTrackedCodesForDate`、`tracking-incidents.mjs` 與 `live-performance.mjs` 僅自該日起納入核對，避免過去歷史交易日因無該檔紀錄而被誤判為缺漏。
-   - `endDate`：最後追蹤日（含當日）。工作站於台灣時間 17:00 起顯示下一交易日的正式清單，排程與稽核仍依交易日判斷是否應納入。
-   - `enabled`：設為 `false` 可暫停該檔排程抓取與稽核，同時完整保留 `data/daily-price-tracking/` 既有歷史發布紀錄。
-   - `basePrice`、`peakPrice`、`dipPrice`（選填）：供工作站「完整循環示範」模式作基準價參考。
-2. **以 CSV 覆寫正式清單（選用）**：若習慣以試算表維護，可於 `data/tracked-stocks.csv` 建立含中英文表頭的檔案（例如 `code,name,sector,startDate,endDate,enabled` 或 `股票代號,中文名稱,產業分類,啟用日,最後追蹤日,啟用`）；當 `data/tracked-stocks.csv` 存在且非空時，批次排程與工作站都會優先採用其個股清單，並保留 `data/tracked-stocks.json` 的大盤 `taiex` 設定。
+1. **編輯正式清單**。JSON 是陣列，每檔只填代號與中文名稱，例如 `{ "code": "0050", "name": "元大台灣50" }`。代號使用字串以保留前導零。大盤由系統追蹤。
+2. **使用 CSV**。在 `data/tracked-stocks.csv` 以 `code,name` 作為表頭，每行填一檔。若檔案存在且非空，批次與網頁都優先採用 CSV。舊版含額外欄位的 CSV 與含 `stocks` 的 JSON 仍可匯入。
+
+   [個股預設資料](../data/stock-defaults.json) 保存既有標的的啟用日、產業說明與示範價格。新增標的若有明確的稽核起算日，可在這裡依代號設定 `startDate`。缺少起算日時，歷史稽核會將該標的納入所查區間。停止追蹤時，將其追蹤期間記入[歷史清單](../data/retired-tracked-stocks.json)，即可從正式清單移除。工作站於台灣時間 17:00 起顯示下一交易日的正式清單。
 3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「編輯觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。
 4. **更新全市場台股／ETF 中文名稱靜態檔（`data/tw-stock-names.json`）**：
    ```sh

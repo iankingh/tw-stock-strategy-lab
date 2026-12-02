@@ -1,4 +1,5 @@
-import defaultConfig from '../data/tracked-stocks.json' with { type: 'json' };
+import stockDefaults from '../data/stock-defaults.json' with { type: 'json' };
+import stockList from '../data/tracked-stocks.json' with { type: 'json' };
 import { validDate } from './trading-calendar.js';
 import { resolveStockMeta } from './stock-dict.js';
 
@@ -36,6 +37,7 @@ import { resolveStockMeta } from './stock-dict.js';
  * @property {number} version
  * @property {TaiexTrackingConfig} taiex
  * @property {TrackedStockEntry[]} stocks
+ * @property {TrackedStockEntry[]} [retiredStocks]
  */
 
 /**
@@ -43,13 +45,16 @@ import { resolveStockMeta } from './stock-dict.js';
  */
 
 /** @type {Readonly<TaiexTrackingConfig>} */
-export const DEFAULT_TAIEX_CONFIG = Object.freeze(defaultConfig.taiex);
+export const DEFAULT_TAIEX_CONFIG = Object.freeze({
+  code: 'TAIEX', name: '台灣加權指數', enName: 'TAIEX', sector: '大盤加權指數',
+  startDate: '2026-11-27', enabled: true
+});
+
+/** @type {Map<string, Partial<TrackedStockEntry>>} */
+const defaultsByCode = new Map(Object.entries(stockDefaults));
 
 /** @type {ReadonlyArray<Readonly<TrackedStockEntry>>} */
-export const DEFAULT_TRACKED_STOCKS = Object.freeze(defaultConfig.stocks.map(entry => Object.freeze(entry)));
-
-/** @type {ReadonlyMap<string, Readonly<TrackedStockEntry>>} */
-const DEFAULT_STOCK_MAP = new Map(DEFAULT_TRACKED_STOCKS.map(item => [item.code, item]));
+export const DEFAULT_TRACKED_STOCKS = Object.freeze(stockList.map(item => Object.freeze(normalizeStockEntry(item))));
 
 /**
  * 正規化並驗證台股／ETF 代號或 `TAIEX`。無效時回傳空字串。
@@ -126,14 +131,14 @@ export function normalizeStockEntry(raw) {
     throw new Error(`無效的股票代號：${String(rawCode ?? '')}`);
   }
 
-  const preset = DEFAULT_STOCK_MAP.get(code);
-  const meta = resolveStockMeta(code, { presets: DEFAULT_TRACKED_STOCKS });
+  const preset = defaultsByCode.get(code);
+  const meta = resolveStockMeta(code, { presets: stockList });
 
   const rawName = String(obj.name ?? obj.stock_name ?? obj['中文名稱'] ?? obj['股票名稱'] ?? obj['名稱'] ?? '').trim();
   const rawEnName = String(obj.enName ?? obj.en_name ?? obj['英文名稱'] ?? '').trim();
   const rawSector = String(obj.sector ?? obj.industry_category ?? obj['產業分類'] ?? obj['產業'] ?? '').trim();
   const rawStartDate = obj.startDate ?? obj.start_date ?? obj['啟用日'] ?? obj['起算日'] ?? obj['開始日期'];
-  const startDate = parseTrackingDate(rawStartDate);
+  const startDate = parseTrackingDate(rawStartDate ?? preset?.startDate);
   const endDate = parseTrackingDate(obj.endDate ?? obj.end_date ?? obj['最後追蹤日'], '最後追蹤');
   if (startDate && endDate && endDate < startDate) {
     throw new Error(`最後追蹤日早於啟用日：${code}`);
@@ -142,7 +147,7 @@ export function normalizeStockEntry(raw) {
 
   return {
     code,
-    name: rawName || preset?.name || meta.name || code,
+    name: rawName || meta.name || code,
     enName: rawEnName || preset?.enName || meta.enName || '',
     sector: rawSector || preset?.sector || meta.sector || '台股觀測標的',
     startDate,
@@ -446,6 +451,18 @@ function escapeCSVCell(value) {
 }
 
 /**
+ * 匯出可直接用於正式追蹤的兩欄清單。
+ * @param {Array<{ code: string, name: string }>} entries
+ * @param {string} format
+ */
+export function serializeStockList(entries, format) {
+  const stocks = entries.map(({ code, name }) => ({ code, name }));
+  if (format === 'json') return JSON.stringify(stocks, null, 2) + '\n';
+  const rows = stocks.map(({ code, name }) => [code, name].map(escapeCSVCell).join(','));
+  return ['code,name', ...rows].join('\n') + '\n';
+}
+
+/**
  * 將觀察／追蹤個股陣列序列化為標準 CSV 字串。
  * @param {ReadonlyArray<TrackedStockInput>} entries
  * @returns {string}
@@ -509,7 +526,9 @@ export function activeTrackedCodesForDate(configOrEntries, dateStr, taiexStartDa
     rawStocks = configOrEntries;
   } else {
     const cfg = /** @type {TrackedStocksConfig | null | undefined} */ (configOrEntries);
-    rawStocks = cfg?.stocks ?? [];
+    const stocks = cfg?.stocks ?? [];
+    const retired = cfg?.retiredStocks?.filter(entry => entry.endDate && normalizedDate <= entry.endDate) ?? [];
+    rawStocks = retired.length ? [...retired, ...stocks].sort((a, b) => a.code.localeCompare(b.code)) : stocks;
     taiexConfig = cfg?.taiex ?? null;
   }
 

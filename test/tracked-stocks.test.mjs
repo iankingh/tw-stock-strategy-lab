@@ -36,15 +36,17 @@ import { livePerformance } from '../scripts/live-performance.mjs';
 test('集中式 data/tracked-stocks.json 與 DEFAULT_TRACKED_STOCKS 對齊，且共用模組不含 node:fs', async () => {
   const trackedRaw = await readFile(new URL('../data/tracked-stocks.json', import.meta.url), 'utf8');
   const jsonData = JSON.parse(trackedRaw);
-  assert.equal(jsonData.taiex.code, 'TAIEX');
-  assert.equal(jsonData.taiex.startDate, '2026-11-27');
-  assert.equal(jsonData.taiex.enabled, true);
-  assert.deepEqual(jsonData.stocks, DEFAULT_TRACKED_STOCKS);
+  assert.deepEqual(jsonData, [
+    { code: '2330', name: '台積電' },
+    { code: '3231', name: '緯創' },
+    { code: '3481', name: '群創' }
+  ]);
+  assert.deepEqual(parseTrackedStocksText(trackedRaw), DEFAULT_TRACKED_STOCKS);
   assert.deepEqual(trackingSymbols('2026-12-02'), ['2312', '2317', '2330', '2603', '3231', '3481', 'TAIEX']);
   assert.deepEqual(trackingSymbols('2026-12-03'), ['2330', '3231', '3481', 'TAIEX']);
   const performance = await livePerformance({ get: async () => undefined }, '2026-12-02', '2026-12-03');
   assert.equal(performance.expected, 9);
-  assert.deepEqual(parseTrackedStocksText(serializeTrackedStocksCSV(jsonData.stocks)), jsonData.stocks);
+  assert.deepEqual(parseTrackedStocksText(serializeTrackedStocksCSV(jsonData)), DEFAULT_TRACKED_STOCKS);
   assert.deepEqual(trackedStocksConfig.stocks, DEFAULT_TRACKED_STOCKS);
   assert.deepEqual(DEFAULT_TAIEX_CONFIG.startDate, '2026-11-27');
 
@@ -134,7 +136,7 @@ test('activeTrackedCodesForDate、auditDay 與 livePerformance 遵守新增標�
   const customConfig = parseTrackedStocksConfig({
     taiex: { code: 'TAIEX', startDate: '2026-11-27', enabled: true },
     stocks: [
-      ...DEFAULT_TRACKED_STOCKS,
+      ...[...DEFAULT_TRACKED_STOCKS, ...trackedStocksConfig.retiredStocks].sort((a, b) => a.code.localeCompare(b.code)),
       { code: '2454', name: '聯發科', startDate: '2026-12-01', enabled: true },
       { code: '2609', name: '陽明', startDate: '2026-11-26', enabled: false }
     ]

@@ -5,7 +5,7 @@
 
 追蹤台灣加權指數（`TAIEX`）與追蹤清單內個股的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
 
-要新增或移除正式追蹤個股，請編輯 [data/tracked-stocks.json](data/tracked-stocks.json)。批次排程與網頁共用這份清單。若建立非空的 `data/tracked-stocks.csv`，兩者都優先採用 CSV 的個股設定。[清單欄位與 CSV 格式](docs/operations.md#自訂觀察清單與排程追蹤標的)
+要新增或移除正式追蹤個股，請編輯 [data/tracked-stocks.json](data/tracked-stocks.json)。每筆只填 `code` 與 `name`，批次排程與網頁共用這份清單。若建立非空的 `data/tracked-stocks.csv`，兩者都優先採用 CSV 的個股設定。[清單欄位與 CSV 格式](docs/operations.md#自訂觀察清單與排程追蹤標的)
 
 > **本工具僅供技術分析教學與研究參考。模擬結果不代表實際未來走勢，也不構成投資建議。**
 

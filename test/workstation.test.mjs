@@ -19,7 +19,7 @@ import {
   activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
   normalizeStockEntry,
   parseTrackedStocksText,
-  serializeTrackedStocksCSV,
+  serializeStockList,
   serializeTrackedStocksJSON
 } from '../shared/tracked-stocks.js';
 import * as stockDict from '../shared/stock-dict.js';
@@ -100,7 +100,7 @@ function workstation(options = {}) {
     activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
     normalizeStockEntry,
     parseTrackedStocksText,
-    serializeTrackedStocksCSV,
+    serializeStockList,
     serializeTrackedStocksJSON,
     BUILTIN_STOCK_NAMES,
     TWSE_OPENAPI_ENDPOINTS,
@@ -413,7 +413,12 @@ test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON �
   vm.runInContext("exportWatchlistFile('csv')", app.ctx);
   assert.equal(app.lastDownloadName(), 'tracked-stocks.csv');
   const csvOut = await app.exportedText();
-  assert.match(csvOut, /2454/);
+  assert.equal(csvOut.trimStart().split('\n')[0], 'code,name');
+  assert.match(csvOut, /2454,聯發科IC龍頭/);
+  vm.runInContext("exportWatchlistFile('json')", app.ctx);
+  const exportedList = JSON.parse(await app.exportedText());
+  assert.ok(exportedList.every(item => Object.keys(item).join(',') === 'code,name'));
+  assert.deepEqual(exportedList.find(item => item.code === '2454'), { code: '2454', name: '聯發科IC龍頭' });
 
   const imported = JSON.parse(vm.runInContext("JSON.stringify(importWatchlistFromText('股票代號,中文名稱\\n0050,元大台灣50\\n2308,台達電'))", app.ctx));
   assert.equal(imported.ok, true);

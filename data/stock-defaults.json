@@ -1,0 +1,26 @@
+{
+  "2330": {
+    "enName": "TSMC",
+    "sector": "晶圓代工龍頭 / 權值核心",
+    "startDate": "2026-11-26",
+    "basePrice": 960.0,
+    "peakPrice": 1160.0,
+    "dipPrice": 915.0
+  },
+  "3231": {
+    "enName": "Wistron",
+    "sector": "AI 伺服器核心指標股",
+    "startDate": "2026-11-26",
+    "basePrice": 102.0,
+    "peakPrice": 128.0,
+    "dipPrice": 95.0
+  },
+  "3481": {
+    "enName": "Innolux",
+    "sector": "光電面板景氣循環股",
+    "startDate": "2026-11-26",
+    "basePrice": 16.5,
+    "peakPrice": 21.5,
+    "dipPrice": 14.8
+  }
+}

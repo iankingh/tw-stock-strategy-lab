@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import retiredStocks from '../data/retired-tracked-stocks.json' with { type: 'json' };
 import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
 import { resolveTrackingConfig } from '../shared/tracked-stocks.js';
@@ -23,13 +24,13 @@ export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFi
   return resolveTrackingConfig(jsonText, csvText);
 }
 
-export const trackedStocksConfig = await loadTrackedStocksConfig();
+export const trackedStocksConfig = { ...await loadTrackedStocksConfig(), retiredStocks };
 export const trackedStocks = trackedStocksConfig.stocks;
 
 const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
 
 export function trackingLabel(code) {
-  const { name } = resolveStockMeta(code, { presets: trackedStocks, dynamicDict: stockNames });
+  const { name } = resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames });
   return name && name !== code ? `${code} ${name}` : code;
 }
 
