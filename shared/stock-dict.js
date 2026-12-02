@@ -992,7 +992,7 @@ export function resolveStockMeta(code, options = {}) {
   const builtinSector = Object.hasOwn(BUILTIN_STOCK_SECTORS, normalized) ? (BUILTIN_STOCK_SECTORS[normalized] ?? '') : '';
   const builtinMarket = hasBuiltin ? (BUILTIN_TPEX_CODES.has(normalized) ? 'tpex' : 'twse') : '';
 
-  const foundName = custom.name || preset.name || dynamic.name || builtinName;
+  const foundName = [custom.name, preset.name, dynamic.name, builtinName].find(name => name && name !== normalized);
   const enName = custom.enName || preset.enName || dynamic.enName || '';
   const sector = custom.sector || preset.sector || dynamic.sector || builtinSector || '台股觀測標的';
   const market = custom.market || preset.market || dynamic.market || builtinMarket || '';

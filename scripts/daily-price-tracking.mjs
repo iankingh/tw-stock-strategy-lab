@@ -10,7 +10,7 @@ import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '
 import { MonthlyRecords } from './price-tracking-records.mjs';
 import { activeTrackedCodesForDate } from '../shared/tracked-stocks.js';
 import {
-  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, symbols, taipeiClock, trackedStocksConfig
+  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, symbols, taipeiClock, trackedStocksConfig, trackingLabel
 } from './price-tracking-market.mjs';
 
 import { validDate } from '../shared/trading-calendar.js';
@@ -60,7 +60,7 @@ async function collectForecasts(date, targets, persist = true) {
   for (const [i, result] of results.entries()) {
     const stock = targets[i];
     if (result.status === 'fulfilled') forecasts.push([stock, result.value]);
-    else errors.push(`- ${stock}（${stock === 'TAIEX' ? '證交所大盤日 K' : 'FinMind'}）：${result.reason.message}`);
+    else errors.push(`- ${trackingLabel(stock)}（${stock === 'TAIEX' ? '證交所大盤日 K' : 'FinMind'}）：${result.reason.message}`);
   }
   if (errors.length) await summary(`${date} 盤前行情或預測計算失敗\n\n${errors.join('\n')}\n`);
   return forecasts;
@@ -94,13 +94,13 @@ async function officialCloses(date, targets, preferLatest, allowFinMind, persist
     let source = 'TWSE';
     if (stock === 'TAIEX') {
       const bars = await barsThrough(date, persist).catch(error => {
-        sourceErrors.push(`- TAIEX 證交所大盤月報：${error.message}`);
+        sourceErrors.push(`- ${trackingLabel(stock)} 證交所大盤月報：${error.message}`);
         return [];
       });
       close = bars.find(bar => bar.date === date)?.close;
     } else if (close === undefined) {
       close = await historicalTWSEClose(stock, date).catch((error) => {
-        sourceErrors.push(`- ${stock} 證交所個股月報：${error.message}`);
+        sourceErrors.push(`- ${trackingLabel(stock)} 證交所個股月報：${error.message}`);
         return undefined;
       });
     }
@@ -109,12 +109,12 @@ async function officialCloses(date, targets, preferLatest, allowFinMind, persist
       close = await finMindPrices(stock, date, date)
         .then((quotes) => quotes.get(date))
         .catch((error) => {
-          sourceErrors.push(`- ${stock} FinMind：${error.message}`);
+          sourceErrors.push(`- ${trackingLabel(stock)} FinMind：${error.message}`);
           return undefined;
         });
     }
     if (close === undefined) {
-      sourceErrors.push(`- ${stock} 仍缺少指定交易日的收盤價。`);
+      sourceErrors.push(`- ${trackingLabel(stock)} 仍缺少指定交易日的收盤價。`);
       continue;
     }
     if (source === 'FinMind') console.log(`${date} ${stock} close collected from FinMind`);
@@ -181,8 +181,8 @@ export async function runForecast(records, date, started, collect = collectForec
   const gaps = await forecastGaps(records, date, symbols, edition);
   const targets = [...new Set([...gaps.daily, ...gaps.paths])];
   if (!targets.length) return summary(date + ' 所有適用的盤前預測已齊。');
-  if (gaps.daily.length) await summary(date + ' 單日預測待補：' + gaps.daily.join('、'));
-  if (gaps.paths.length) await summary(date + ' 五日預估待補：' + gaps.paths.join('、'));
+  if (gaps.daily.length) await summary(date + ' 單日預測待補：' + gaps.daily.map(trackingLabel).join('、'));
+  if (gaps.paths.length) await summary(date + ' 五日預估待補：' + gaps.paths.map(trackingLabel).join('、'));
   if (started.date !== date || !isPremarketHour(started.hour)) {
     throw new Error(`${date} 盤前工作於台灣時間 ${started.timestamp} 啟動，超出 06:00 至 09:00 前的寫入時段，本次未開始抓取行情。`);
   }
@@ -206,7 +206,7 @@ export async function runForecast(records, date, started, collect = collectForec
       pending.push({ stock_id: code, trade_date: date, history_through: previous,
         model_version: forecastVersion, daily_model_version: daily.model_version, direction: daily.forecast_direction, targets });
     } catch (error) {
-      await summary(date + ' ' + code + ' 五日預估失敗：' + error.message);
+      await summary(date + ' ' + trackingLabel(code) + ' 五日預估失敗：' + error.message);
     }
   }
   const recorded = clock();
@@ -231,8 +231,8 @@ export async function runForecast(records, date, started, collect = collectForec
   await summary(`${date} 單日預測已齊 ${symbols.length - remaining.daily.length}/${symbols.length}。`);
   if (date >= firstPathDate) await summary(`五日預估已齊 ${symbols.length - remaining.paths.length}/${symbols.length}，逐檔核對五個目標日與第 1 天 CSV。`);
   const failures = [];
-  if (remaining.daily.length) failures.push('盤前預測待補：' + remaining.daily.join('、'));
-  if (remaining.paths.length) failures.push('五日預估待補：' + remaining.paths.join('、'));
+  if (remaining.daily.length) failures.push('盤前預測待補：' + remaining.daily.map(trackingLabel).join('、'));
+  if (remaining.paths.length) failures.push('五日預估待補：' + remaining.paths.map(trackingLabel).join('、'));
   if (failures.length) throw new Error(date + ' ' + failures.join('。'));
 
 }
@@ -257,8 +257,8 @@ async function auditForecasts(date, now, start = indexStart) {
     message = `單日預測完成 ${symbols.length - gaps.daily.length}/${symbols.length}。`;
     if (date >= firstPathDate) message += ` 五日預估完成 ${symbols.length - gaps.paths.length}/${symbols.length}。`;
     const issues = [];
-    if (gaps.daily.length) issues.push('單日缺漏標的：' + gaps.daily.join('、'));
-    if (gaps.paths.length) issues.push('五日缺漏標的：' + gaps.paths.join('、'));
+    if (gaps.daily.length) issues.push('單日缺漏標的：' + gaps.daily.map(trackingLabel).join('、'));
+    if (gaps.paths.length) issues.push('五日缺漏標的：' + gaps.paths.map(trackingLabel).join('、'));
     if (issues.length) { failure = issues.join('。'); message += '\n\n' + failure; }
   }
 
@@ -300,7 +300,7 @@ export async function checkCloses(records, dates, start = indexStart) {
     for (const stock of trackingSymbols(date, start)) {
       const row = await records.get(date, stock);
       if ((!pendingOnly || row) && !hasClose(row)) {
-        missing.push(date + ' ' + stock);
+        missing.push(date + ' ' + trackingLabel(stock));
       }
     }
   }
@@ -335,7 +335,7 @@ async function main(mode, requestedDate, option) {
     }
     const task = await recoveryTask(records, now, indexStart, firstPathDate);
     if (!task) return summary(standby ? '上一個交易日的收盤價已齊。' : '無需補跑。');
-    await summary(`${task.date} 缺${task.mode === 'forecast' ? '單日或五日盤前預測' : '收盤價'}：${task.missing.join('、')}。`);
+    await summary(`${task.date} 缺${task.mode === 'forecast' ? '單日或五日盤前預測' : '收盤價'}：${task.missing.map(trackingLabel).join('、')}。`);
     if (process.env.GITHUB_OUTPUT) {
       await appendFile(process.env.GITHUB_OUTPUT, `trade_date=${task.date}\nmode=${task.mode}\n`);
     }
@@ -346,7 +346,7 @@ async function main(mode, requestedDate, option) {
     const records = new MonthlyRecords(recordsDirectory);
     const targets = trackingSymbols(requestedDate);
     const gaps = await forecastGaps(records, requestedDate, targets);
-    if (gaps.daily.length || gaps.paths.length) throw new Error(`單日缺漏：${gaps.daily.join('、') || '無'}。五日缺漏：${gaps.paths.join('、') || '無'}。`);
+    if (gaps.daily.length || gaps.paths.length) throw new Error(`單日缺漏：${gaps.daily.map(trackingLabel).join('、') || '無'}。五日缺漏：${gaps.paths.map(trackingLabel).join('、') || '無'}。`);
     await summary(`${requestedDate} 核對通過：${targets.length} 個標的、${targets.length * 5} 個目標價，第 1 天與正式 CSV 的價格、方向、版本一致。`);
     return;
   }
@@ -356,7 +356,7 @@ async function main(mode, requestedDate, option) {
     // 首次盤前排程即使延遲啟動，仍從該次應交付日計算。
     const scheduled = ['0 7 * * *', '20 7 * * *'].includes(process.env.ACTION_SCHEDULE);
     const start = await activationDate(now.date, scheduled ? 7 : now.hour);
-    await writeFile(activationFile, start + '\n', { flag: 'wx' });
+    await writeFile(activationFile, JSON.stringify({ startDate: start }, null, 2) + '\n', { flag: 'wx' });
     return summary('大盤盤前準時率自 ' + start + ' 起算。');
   }
   if (!['forecast', 'close', 'retry', 'verify', 'audit', 'check-close'].includes(mode)) throw new Error('Use forecast, close, retry, check-close, verify or audit');
@@ -384,7 +384,7 @@ async function main(mode, requestedDate, option) {
     const forecasts = await collectForecasts(date, targets, false);
     const closes = await officialCloses(date, targets, date === now.date, false, false);
     if (forecasts.length !== targets.length || closes.length !== targets.length) {
-      const missing = rows => targets.filter(code => !rows.some(([stock]) => stock === code)).join('、') || '無';
+      const missing = rows => targets.filter(code => !rows.some(([stock]) => stock === code)).map(trackingLabel).join('、') || '無';
       throw new Error(`${date} 行情驗證缺漏。預測輸入：${missing(forecasts)}。證交所收盤：${missing(closes)}。`);
     }
     console.log(`${date}: verified ${forecasts.length} forecasts and ${closes.length} dated TWSE closes; CSV not modified`);

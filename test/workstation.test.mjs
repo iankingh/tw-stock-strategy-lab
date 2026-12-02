@@ -639,7 +639,7 @@ test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核�
   const app = workstation({
     fetch: async (url) => {
       const u = String(url);
-      if (u.endsWith('last-check.txt')) return { ok: true, status: 200, text: async () => '2026-12-01\n' };
+      if (u.endsWith('last-check.json')) return { ok: true, status: 200, json: async () => ({ lastCheck: '2026-12-01' }) };
       if (u.endsWith('2026-11.md')) return { ok: true, status: 200, text: async () => sampleMd };
       return { ok: false, status: 404, text: async () => '' };
     }
@@ -667,7 +667,7 @@ test('盤中行情連結隨大盤與個股動態切換至證交所 MIS 對應頁
 
   vm.runInContext("state.selectedStockCode = '2330'; renderSummaryBanner()", app.ctx);
   assert.equal(app.document.getElementById('intraday-quote-link').href, 'https://mis.twse.com.tw/stock/fibest.jsp?stock=2330');
-  assert.match(app.document.getElementById('intraday-quote-link').textContent, /盤中行情（2330）/);
+  assert.match(app.document.getElementById('intraday-quote-link').textContent, /盤中行情（2330 台積電）/);
 
   vm.runInContext("updateWatchlistCodePreview('2330')", app.ctx);
   assert.equal(app.document.getElementById('watchlist-code-preview').hidden, false);
@@ -718,7 +718,10 @@ test('全市場股名靜態檔與證交所 OpenAPI STOCK_DAY_ALL 可補齊中文
     }
   });
 
+  vm.runInContext("state.watchlist = [{ code: '6510', name: '6510' }]", app.ctx);
   await vm.runInContext('loadStaticStockNames()', app.ctx);
+  assert.match(app.document.getElementById('preset-buttons-container').innerHTML, /6510 精測/);
+  assert.match(app.document.getElementById('watchlist-items-list').innerHTML, /value="精測"/);
   const tpexMeta = JSON.parse(vm.runInContext("JSON.stringify(resolveStockSearchInput('6510'))", app.ctx));
   assert.equal(tpexMeta.name, '精測');
 

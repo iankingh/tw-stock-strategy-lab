@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
 import {
   DEFAULT_TAIEX_CONFIG,
@@ -42,6 +43,13 @@ export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFi
 export const trackedStocksConfig = await loadTrackedStocksConfig();
 export const trackedStocks = trackedStocksConfig.stocks;
 export const symbols = trackedStocks.filter(entry => entry.enabled !== false).map(entry => entry.code);
+
+const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
+
+export function trackingLabel(code) {
+  const { name } = resolveStockMeta(code, { presets: trackedStocks, dynamicDict: stockNames });
+  return name && name !== code ? `${code} ${name}` : code;
+}
 
 const calendarCache = new Map();
 const monthlyQuotes = new Map();

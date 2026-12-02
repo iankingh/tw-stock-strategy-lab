@@ -87,8 +87,8 @@ test('正式預測採用截至昨收的日 K，補跑不覆寫，逾時與資料
   const previousSummary = process.env.GITHUB_STEP_SUMMARY;
   process.env.GITHUB_STEP_SUMMARY = file;
   t.after(() => { if (previousSummary === undefined) delete process.env.GITHUB_STEP_SUMMARY; else process.env.GITHUB_STEP_SUMMARY = previousSummary; });
-  await assert.rejects(runForecast(records, day, early, undefined, () => early), /盤前預測待補：2312$/);
-  assert.match(await readFile(file, 'utf8'), /2312（FinMind）：needs 21 daily records through 2026-11-16/);
+  await assert.rejects(runForecast(records, day, early, undefined, () => early), /盤前預測待補：2312 金寶$/);
+  assert.match(await readFile(file, 'utf8'), /2312 金寶（FinMind）：needs 21 daily records through 2026-11-16/);
   const disk = new MonthlyRecords(records.directory);
   assert.equal(await disk.get(day, '2312'), undefined);
   const first = await disk.get(day, '2330');
@@ -171,7 +171,7 @@ test('兩條證交所路徑均失敗時，摘要留存股票與 HTTP 錯誤，�
   const dates = await retryDates(date, false);
   await runClose(records, date, '2026-11-24', false);
   await assert.rejects(checkCloses(records, dates), /尚缺 1 筆/);
-  assert.match(logs.join('\n'), /3481 證交所個股月報：.*HTTP 307/);
+  assert.match(logs.join('\n'), /3481 群創 證交所個股月報：.*HTTP 307/);
   await runClose(records, date, '2026-11-24', true);
   await records.save();
   const disk = new MonthlyRecords(records.directory);

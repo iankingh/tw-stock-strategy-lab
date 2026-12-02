@@ -326,11 +326,11 @@ function isInWatchlist(code = state.selectedStockCode) {
 
 function getPresetsMap() {
   const map = { ...STOCK_PRESETS };
-  for (const item of state.officialStocks) {
-    if (item?.code) map[item.code] = { ...map[item.code], ...item };
-  }
-  for (const item of state.watchlist) {
-    if (item?.code) map[item.code] = { ...map[item.code], ...item };
+  for (const item of [...state.officialStocks, ...state.watchlist]) {
+    if (!item?.code) continue;
+    const previous = map[item.code];
+    const name = item.name && item.name !== item.code ? item.name : previous?.name;
+    map[item.code] = { ...previous, ...item, name };
   }
   return map;
 }
@@ -341,11 +341,11 @@ function displayLevel(value, currency = false) {
   return (currency ? '$' : '') + value.toFixed(2);
 }
 
-function getStockMeta(code) {
+function getStockMeta(code, presets = getPresetsMap()) {
   if (code === 'TAIEX') return { code: 'TAIEX', name: '台灣加權指數', enName: '', sector: '', market: 'twse', isKnown: true };
   const resolved = resolveStockMeta(code, {
     customNames: state.stockNames,
-    presets: getPresetsMap(),
+    presets,
     dynamicDict: state.dynamicStockDict
   });
   const dynEntry = state.dynamicStockDict?.[code];
@@ -451,7 +451,7 @@ function updateStockSuggestions(query = '') {
         limit: 12
       })
     : [
-        ...state.watchlist.slice(0, 6).map(item => ({ code: item.code, name: item.name, sector: item.sector })),
+        ...state.watchlist.slice(0, 6).map(item => getStockMeta(item.code)),
         ...searchStockSuggestions('00', {
           customNames: state.stockNames,
           presets: getPresetsMap(),
@@ -699,6 +699,7 @@ function updateWatchlistStockName(code, newName) {
     if (target) target.name = trimmed;
   } else {
     delete state.stockNames[code];
+    if (target) target.name = '';
     const fallback = getStockMeta(code).name;
     if (target) target.name = fallback;
   }
@@ -754,9 +755,11 @@ function importWatchlistFromText(text) {
 
 function exportWatchlistFile(format) {
   const isCsv = format === 'csv';
+  const presets = getPresetsMap();
+  const entries = state.watchlist.map(item => ({ ...item, name: getStockMeta(item.code, presets).name }));
   const body = isCsv
-    ? '\uFEFF' + serializeTrackedStocksCSV(state.watchlist).replace(/^\uFEFF/, '')
-    : serializeTrackedStocksJSON(state.watchlist);
+    ? '\uFEFF' + serializeTrackedStocksCSV(entries).replace(/^\uFEFF/, '')
+    : serializeTrackedStocksJSON(entries);
   const mime = isCsv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
   const filename = isCsv ? 'tracked-stocks.csv' : 'tracked-stocks.json';
   triggerBlobDownload(new Blob([body], { type: mime }), filename);
@@ -841,9 +844,10 @@ function renderWatchlistModal() {
     listEl.innerHTML = '<p class="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400">目前自訂清單為空（僅保留大盤 TAIEX）。可於上方新增股票，或點選「重設回預設清單」。</p>';
     return;
   }
+  const presets = getPresetsMap();
   listEl.innerHTML = state.watchlist
     .map((item, idx) => {
-      const displayName = state.stockNames[item.code] || item.name || getStockMeta(item.code).name;
+      const displayName = getStockMeta(item.code, presets).name;
       const officialBadge = state.officialCodeSet.has(item.code)
         ? '<span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">預設排程</span>'
         : '<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">自選</span>';
@@ -1347,10 +1351,11 @@ async function loadIncidentsReport(month) {
   try {
     const [mdRes, checkRes] = await Promise.all([
       fetch(`./data/tracking-incidents/${targetMonth}.md`, { cache: 'no-cache' }),
-      fetch('./data/tracking-incidents/last-check.txt', { cache: 'no-cache' }).catch(() => null)
+      fetch('./data/tracking-incidents/last-check.json', { cache: 'no-cache' }).catch(() => null)
     ]);
     if (checkRes?.ok) {
-      state.incidents.lastCheck = (await checkRes.text()).trim();
+      const progress = await checkRes.json().catch(() => null);
+      state.incidents.lastCheck = calendar.validDate(progress?.lastCheck) ? progress.lastCheck : '';
     }
     if (mdRes.status === 404) {
       state.incidents.headers = [];
@@ -1655,11 +1660,12 @@ function formatCandleDelta(candle) {
 function renderPresetButtons() {
   const container = document.getElementById('preset-buttons-container');
   if (!container) return;
+  const presets = getPresetsMap();
   const items = [
     { code: 'TAIEX', name: '大盤' },
     ...state.watchlist.filter(item => item.enabled !== false).map(item => ({
       code: item.code,
-      name: state.stockNames[item.code] || item.name || getStockMeta(item.code).name
+      name: getStockMeta(item.code, presets).name
     }))
   ];
   container.innerHTML = items
@@ -1886,7 +1892,7 @@ function renderSummaryBanner() {
   const intradayLink = document.getElementById('intraday-quote-link');
   if (intradayLink) {
     intradayLink.href = getIntradayQuoteUrl(stock.code, stock.market);
-    intradayLink.textContent = isMarketIndex() ? '大盤盤中行情 ↗' : `盤中行情（${stock.code}）↗`;
+    intradayLink.textContent = isMarketIndex() ? '大盤盤中行情 ↗' : `盤中行情（${formatStockLabel(stock.code, stock.name)}）↗`;
     intradayLink.title = isMarketIndex()
       ? '另開證交所基本市況報導大盤即時頁'
       : `另開證交所基本市況報導 ${formatStockLabel(stock.code, stock.name)} 五檔即時頁`;
@@ -2671,7 +2677,7 @@ function exportStrategyJSON() {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const safeCode = sanitizeFilenamePart(stock.code);
   triggerBlobDownload(blob, `${safeCode}_strategy_report.json`);
-  showToast(`已匯出 ${stock.code} JSON 策略診斷報告！`);
+  showToast(`已匯出 ${formatStockLabel(stock.code, stock.name)} JSON 策略診斷報告！`);
 }
 
 function buildScreenshotPayload() {

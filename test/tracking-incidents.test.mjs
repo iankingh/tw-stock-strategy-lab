@@ -55,7 +55,7 @@ test('主排程失聯、跨月晚到與補齊分列，手動成功不會掩蓋�
   runs.push({ ...onTimeRuns()[3], event: 'workflow_dispatch' });
   await auditDay(day, new Date(day + 'T18:30:00+08:00'), runs, records, journal);
   assert.ok(journal.added.some(line => line.includes('17:00 收盤 | 查無排程紀錄')));
-  assert.ok(journal.added.some(line => line.includes('期限內缺資料') && line.includes('TAIEX')));
+  assert.ok(journal.added.some(line => line.includes('期限內缺資料') && line.includes('2330 台積電') && line.includes('TAIEX 台灣加權指數')));
   await journal.save();
   for (const stock of trackingSymbols(day)) await records.update(day, stock, { actual_close: '2', actual_recorded_at: '2026-12-01 01:20:00' });
   const later = scheduled('0 17', '2026-12-01T01:19:30');

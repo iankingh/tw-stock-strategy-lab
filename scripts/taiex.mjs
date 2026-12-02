@@ -62,9 +62,9 @@ export async function barsThrough(date, persist = true) {
   return (await updateArchive(start, date, persist)).filter(bar => bar.date <= date);
 }
 
-export const activationFile = new URL('../data/taiex-start.txt', import.meta.url);
+export const activationFile = new URL('../data/taiex-start.json', import.meta.url);
 export async function readStart() {
-  return readFile(activationFile, 'utf8').then(text => text.trim()).catch(error => {
+  return readFile(activationFile, 'utf8').then(text => JSON.parse(text).startDate).catch(error => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });

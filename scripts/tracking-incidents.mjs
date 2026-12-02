@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { onTimeForecast } from '../shared/premarket.js';
 import { trackingSymbols } from './daily-price-tracking.mjs';
-import { isTradingDate, shiftDate, taipeiClock } from './price-tracking-market.mjs';
+import { isTradingDate, shiftDate, taipeiClock, trackingLabel } from './price-tracking-market.mjs';
 import { MonthlyRecords } from './price-tracking-records.mjs';
 
 const data = fileURLToPath(new URL('../data/', import.meta.url));
@@ -104,7 +104,7 @@ export async function auditDay(day, now, runs, records, journal, targetsForDay =
       if (!valid || !stamp || stamp > deadline) missingAtDeadline.push(stock);
     }
     if (missingAtDeadline.length) {
-      const added = await journal.add(day, kind + '-missing', name, '期限內缺資料', local(now), cutoff + ' 截止時缺 ' + missingAtDeadline.join('、') + '。');
+      const added = await journal.add(day, kind + '-missing', name, '期限內缺資料', local(now), cutoff + ' 截止時缺 ' + missingAtDeadline.map(trackingLabel).join('、') + '。');
       if (added && recorded.length < expectedSymbols.length) journal.newGaps++;
     }
     const firstEdition = kind === 'path' && day === firstPathDate;
@@ -152,8 +152,9 @@ async function main() {
   const now = new Date();
   const today = taipeiClock(now).date;
   const directory = join(data, 'tracking-incidents');
-  const progress = join(directory, 'last-check.txt');
-  const last = (await readOptional(progress)).trim() || initialDay;
+  const progress = join(directory, 'last-check.json');
+  const saved = await readOptional(progress);
+  const last = saved ? JSON.parse(saved).lastCheck : initialDay;
   // 平常重查七天，也涵蓋整個稽核停擺期間。
   const weekAgo = shiftDate(today, -7);
   const earliest = last < weekAgo ? last : weekAgo;
@@ -197,7 +198,7 @@ async function main() {
     if (day >= firstSlotAudit) await auditDay(day, now, runs, records, journal);
   }
   await journal.save();
-  await writeFile(progress, today + '\n');
+  await writeFile(progress, JSON.stringify({ lastCheck: today }, null, 2) + '\n');
   const message = '台灣時間 ' + local(now) + '，新增 ' + journal.added.length + ' 筆異常或補齊紀錄。';
   console.log(message);
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'new_gaps=' + journal.newGaps + '\n');

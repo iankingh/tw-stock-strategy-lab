@@ -1,6 +1,6 @@
 # 預測模型與發布格式
 
-首頁預設追蹤台灣加權指數（`TAIEX`）與六檔個股（`2312`、`2317`、`2330`、`2603`、`3231`、`3481`），預設清單集中維護於 [data/tracked-stocks.json](../data/tracked-stocks.json)（透過 [shared/tracked-stocks.js](../shared/tracked-stocks.js) 與 [shared/stock-dict.js](../shared/stock-dict.js) 共用解析及台股中文名稱對照，亦支援於網頁端自訂觀察清單與匯入／匯出 CSV、JSON），直接呈現日 K、均線、44 日葛蘭碧情境走勢、四維度技術訊號與「葛蘭碧八大法則 × 三大濾網」速查表。頂部「盤前預測」讀取已發布的每月 CSV，顯示當日準時記錄的預估收盤、方向與台灣時間。
+首頁預設追蹤台灣加權指數（`TAIEX`）與六檔個股（`2312` 金寶、`2317` 鴻海、`2330` 台積電、`2603` 長榮、`3231` 緯創、`3481` 群創），預設清單集中維護於 [data/tracked-stocks.json](../data/tracked-stocks.json)（透過 [shared/tracked-stocks.js](../shared/tracked-stocks.js) 與 [shared/stock-dict.js](../shared/stock-dict.js) 共用解析及台股中文名稱對照，亦支援於網頁端自訂觀察清單與匯入／匯出 CSV、JSON），直接呈現日 K、均線、44 日葛蘭碧情境走勢、四維度技術訊號與「葛蘭碧八大法則 × 三大濾網」速查表。頂部「盤前預測」讀取已發布的每月 CSV，顯示當日準時記錄的預估收盤、方向與台灣時間。
 
 ## 正式模型（`workstation-ma20-v2`）
 

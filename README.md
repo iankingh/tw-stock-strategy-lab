@@ -3,11 +3,11 @@
 [![每日行情排程](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/daily-price-tracking.yml/badge.svg?branch=main&event=schedule)](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/daily-price-tracking.yml?query=branch%3Amain+event%3Aschedule)
 [![行情異常稽核](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/tracking-incidents.yml/badge.svg?branch=main&event=schedule)](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/tracking-incidents.yml?query=branch%3Amain+event%3Aschedule)
 
-追蹤台灣加權指數（`TAIEX`）與六檔台股（`2312`、`2317`、`2330`、`2603`、`3231`、`3481`）的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
+追蹤台灣加權指數（`TAIEX`）與六檔台股（`2312` 金寶、`2317` 鴻海、`2330` 台積電、`2603` 長榮、`3231` 緯創、`3481` 群創）的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
 
 > **本工具僅供技術分析教學與研究參考。模擬結果不代表實際未來走勢，也不構成投資建議。**
 
-[預測模型與發布格式](docs/forecast.md) · [排程、重現與排查](docs/operations.md) · [每月行情 CSV](data/daily-price-tracking) · [排程異常月報](data/tracking-incidents) · [專案協作指引](AGENTS.md)
+[預測模型與發布格式](docs/forecast.md) · [排程、重現與排查](docs/operations.md) · [維護決策](docs/decisions.md) · [每月行情 CSV](data/daily-price-tracking) · [排程異常月報](data/tracking-incidents) · [專案協作指引](AGENTS.md)
 
 ## 專案目錄結構
 
@@ -79,4 +79,4 @@ npm run build:css
 
 ## 授權
 
-本專案程式碼採用 [MIT License](LICENSE)。證交所與 FinMind 行情依各資料來源條款使用（[證交所交易資訊使用規範](https://www.twse.com.tw/zh/products/information/use.html) · [FinMind 文件](https://finmind.github.io/tutor/TaiwanMarket/Technical/)）；預編譯樣式使用 Tailwind CSS，詳見 [第三方授權聲明](assets/tailwind-LICENSE.txt)。
+本專案程式碼採用 [MIT License](LICENSE)。證交所與 FinMind 行情依各資料來源條款使用（[證交所交易資訊使用規範](https://www.twse.com.tw/zh/products/information/use.html) · [FinMind 文件](https://finmind.github.io/tutor/TaiwanMarket/Technical/)）；預編譯樣式使用 Tailwind CSS，詳見 [第三方授權聲明](assets/tailwind-LICENSE)。
