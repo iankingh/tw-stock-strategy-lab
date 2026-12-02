@@ -16,7 +16,7 @@ import {
 import { findPremarketRecord } from '../shared/premarket.js';
 import { parseCSVToJSON } from '../shared/data-parser.js';
 import {
-  DEFAULT_TRACKED_STOCKS,
+  activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
   normalizeStockEntry,
   parseTrackedStocksText,
   serializeTrackedStocksCSV,
@@ -97,7 +97,7 @@ function workstation(options = {}) {
     GRANVILLE_RULE_ORDER,
     findPremarketRecord,
     parseCSVToJSON,
-    DEFAULT_TRACKED_STOCKS,
+    activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
     normalizeStockEntry,
     parseTrackedStocksText,
     serializeTrackedStocksCSV,
@@ -376,19 +376,23 @@ test('futureTradingDates 依盤前、盤後、休市日與全週期示範對齊�
 test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON 匯入匯出與重設預設', async () => {
   const storage = createMemoryStorage();
   const trackedConfig = JSON.stringify({
-    stocks: DEFAULT_TRACKED_STOCKS.slice(0, 3)
+    stocks: DEFAULT_TRACKED_STOCKS
   });
   const app = workstation({
     localStorage: storage,
     fetch: async (url) => ({
       ok: String(url).includes('tracked-stocks.json'),
-      status: 200,
+      status: String(url).endsWith('.json') ? 200 : 404,
       text: async () => trackedConfig
     })
   });
 
+  vm.runInContext("trackingDateForWatchlist = () => '2026-12-03'", app.ctx);
   await vm.runInContext('loadTrackedStocksConfig()', app.ctx);
   assert.equal(vm.runInContext('state.watchlist.length', app.ctx), 3);
+
+  assert.deepEqual(Array.from(vm.runInContext('state.watchlist.map(s => s.code)', app.ctx)), ['2330', '3231', '3481']);
+  assert.equal(vm.runInContext("state.officialCodeSet.has('2312')", app.ctx), false);
 
   // 直接以中文股名新增自選股
   const added = JSON.parse(vm.runInContext("JSON.stringify(addWatchlistStock('聯發科'))", app.ctx));
@@ -402,8 +406,8 @@ test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON �
   assert.equal(vm.runInContext("state.watchlist.find(s => s.code === '2454').name", app.ctx), '聯發科IC龍頭');
   vm.runInContext("moveWatchlistStock('2454', -1)", app.ctx);
   assert.equal(vm.runInContext('state.watchlist[2].code', app.ctx), '2454');
-  vm.runInContext("removeWatchlistStock('2312')", app.ctx);
-  assert.equal(vm.runInContext("state.watchlist.some(s => s.code === '2312')", app.ctx), false);
+  vm.runInContext("removeWatchlistStock('2330')", app.ctx);
+  assert.equal(vm.runInContext("state.watchlist.some(s => s.code === '2330')", app.ctx), false);
 
   // 匯出 CSV 與匯入 CSV 文字
   vm.runInContext("exportWatchlistFile('csv')", app.ctx);
@@ -732,4 +736,21 @@ test('全市場股名靜態檔與證交所 OpenAPI STOCK_DAY_ALL 可補齊中文
   assert.equal(app.document.getElementById('stock-current-price').textContent, '$29.40');
   assert.equal(app.document.getElementById('stock-price-change').textContent, '+1.20 (+4.26%)');
   assert.equal(app.document.getElementById('stock-close-source').textContent, '證交所 OpenAPI');
+});
+
+test('個人自選與 CSV 正式清單可並列，空白 CSV 回到 JSON', async () => {
+  let csv = 'code,name,startDate,endDate\n0050,元大台灣50,,\n2330,台積電,,2026-12-02';
+  const app = workstation({ fetch: async url => ({
+    ok: true, status: 200,
+    text: async () => String(url).endsWith('.csv') ? csv : '{"stocks":["3481"]}'
+  }) });
+  vm.runInContext("trackingDateForWatchlist = () => '2026-12-03'; addWatchlistStock('2454'); state.watchlist = state.watchlist.filter(item => item.code === '2454')", app.ctx);
+  await vm.runInContext('loadTrackedStocksConfig()', app.ctx);
+  assert.deepEqual(Array.from(vm.runInContext('state.officialCodeSet', app.ctx)), ['0050', 'TAIEX']);
+  const buttons = app.document.getElementById('preset-buttons-container').innerHTML;
+  assert.match(buttons, /data-stock="0050"/);
+  assert.match(buttons, /data-stock="2454"/);
+  csv = '';
+  await vm.runInContext('loadTrackedStocksConfig()', app.ctx);
+  assert.deepEqual(Array.from(vm.runInContext('state.officialCodeSet', app.ctx)), ['3481', 'TAIEX']);
 });

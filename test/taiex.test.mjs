@@ -7,9 +7,9 @@ import { activationDate, barsThrough, parseMonth, updateArchive } from '../scrip
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
 import { onTimeForecast, runForecast, runClose, checkCloses, trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { livePerformance } from '../scripts/live-performance.mjs';
-import { symbols } from '../scripts/price-tracking-market.mjs';
 import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '../shared/forecast-model.js';
 
+const symbols = trackingSymbols('2026-11-26', null);
 const fields = ['日期', '開盤指數', '最高指數', '最低指數', '收盤指數'];
 test('證交所月報依欄名解析，跨月補抓保留較新行情，舊快照不混入預測', async t => {
   const data = [['115/11/18', '40,720.09', '40,938.20', '39,260.99', '40,194.91']];

@@ -1,11 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
-import {
-  DEFAULT_TAIEX_CONFIG,
-  DEFAULT_TRACKED_STOCKS,
-  parseTrackedStocksConfig
-} from '../shared/tracked-stocks.js';
+import { resolveTrackingConfig } from '../shared/tracked-stocks.js';
 
 const trackedJsonUrl = new URL('../data/tracked-stocks.json', import.meta.url);
 const trackedCsvUrl = new URL('../data/tracked-stocks.csv', import.meta.url);
@@ -24,25 +20,11 @@ export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFi
     readOptionalText(jsonFile),
     readOptionalText(csvFile)
   ]);
-  const baseConfig = jsonText?.trim()
-    ? parseTrackedStocksConfig(jsonText)
-    : { version: 1, taiex: { ...DEFAULT_TAIEX_CONFIG }, stocks: DEFAULT_TRACKED_STOCKS.map(item => ({ ...item })) };
-
-  if (csvText?.trim()) {
-    const csvConfig = parseTrackedStocksConfig(csvText);
-    const csvHasExplicitTaiex = /(?:^|\r?\n)\s*"?TAIEX"?\s*(?:,|$)/i.test(csvText);
-    return {
-      version: baseConfig.version,
-      taiex: csvHasExplicitTaiex ? csvConfig.taiex : baseConfig.taiex,
-      stocks: csvConfig.stocks
-    };
-  }
-  return baseConfig;
+  return resolveTrackingConfig(jsonText, csvText);
 }
 
 export const trackedStocksConfig = await loadTrackedStocksConfig();
 export const trackedStocks = trackedStocksConfig.stocks;
-export const symbols = trackedStocks.filter(entry => entry.enabled !== false).map(entry => entry.code);
 
 const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
 

@@ -25,7 +25,7 @@ import {
   searchStockSuggestions
 } from '../shared/stock-dict.js';
 import { buildStockNamesPayload, syncStockNames } from '../scripts/sync-stock-names.mjs';
-import { loadTrackedStocksConfig, symbols, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
+import { loadTrackedStocksConfig, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
 import { trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { Journal, auditDay, recordedReason } from '../scripts/tracking-incidents.mjs';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
@@ -40,7 +40,11 @@ test('集中式 data/tracked-stocks.json 與 DEFAULT_TRACKED_STOCKS 對齊，且
   assert.equal(jsonData.taiex.startDate, '2026-11-27');
   assert.equal(jsonData.taiex.enabled, true);
   assert.deepEqual(jsonData.stocks, DEFAULT_TRACKED_STOCKS);
-  assert.deepEqual(symbols, ['2312', '2317', '2330', '2603', '3231', '3481']);
+  assert.deepEqual(trackingSymbols('2026-12-02'), ['2312', '2317', '2330', '2603', '3231', '3481', 'TAIEX']);
+  assert.deepEqual(trackingSymbols('2026-12-03'), ['2330', '3231', '3481', 'TAIEX']);
+  const performance = await livePerformance({ get: async () => undefined }, '2026-12-02', '2026-12-03');
+  assert.equal(performance.expected, 9);
+  assert.deepEqual(parseTrackedStocksText(serializeTrackedStocksCSV(jsonData.stocks)), jsonData.stocks);
   assert.deepEqual(trackedStocksConfig.stocks, DEFAULT_TRACKED_STOCKS);
   assert.deepEqual(DEFAULT_TAIEX_CONFIG.startDate, '2026-11-27');
 

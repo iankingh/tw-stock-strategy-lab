@@ -4,12 +4,14 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
-import { onTimeForecast, runForecast, runClose, retryDates, checkCloses, closeScheduleDate, recoveryTask, standbyTask, waitForCollection } from '../scripts/daily-price-tracking.mjs';
+import { onTimeForecast, runForecast, runClose, retryDates, checkCloses, closeScheduleDate, recoveryTask, standbyTask, waitForCollection, trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { findPremarketRecord } from '../shared/premarket.js';
 import { taipeiClock } from '../shared/trading-calendar.js';
-import { datedTWSEPrices, symbols } from '../scripts/price-tracking-market.mjs';
+import { datedTWSEPrices } from '../scripts/price-tracking-market.mjs';
 import { livePerformance } from '../scripts/live-performance.mjs';
 import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '../shared/forecast-model.js';
+
+const symbols = trackingSymbols('2026-11-26', null);
 
 async function tempRecords(t) {
   const dir = await mkdtemp(join(tmpdir(), 'stock-tracking-'));
@@ -220,7 +222,7 @@ test('準時率包含全日缺席，價差與方向只計入已配對的實盤�
   for (const stock of symbols) await records.update(day, stock, row);
   await records.update(day, '2330', { actual_close: '11' });
   await records.update('2026-11-23', '2312', { ...row, forecast_at: '2026-11-23 09:05:00' });
-  const result = await livePerformance(records, day, '2026-11-24');
+  const result = await livePerformance(records, day, '2026-11-24', symbols);
   assert.deepEqual([result.days, result.complete, result.timely], [3, 1, 6]);
   assert.deepEqual(result.versions.get(forecastVersion), {
     onTime: 6, scored: 1, abs: 1, pct: 10, normalized: 1, correct: 1, classified: 1

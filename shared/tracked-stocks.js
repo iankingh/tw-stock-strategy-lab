@@ -1,3 +1,4 @@
+import defaultConfig from '../data/tracked-stocks.json' with { type: 'json' };
 import { validDate } from './trading-calendar.js';
 import { resolveStockMeta } from './stock-dict.js';
 
@@ -13,6 +14,7 @@ import { resolveStockMeta } from './stock-dict.js';
  * @property {string} enName
  * @property {string} sector
  * @property {string} startDate
+ * @property {string} [endDate]
  * @property {boolean} enabled
  * @property {number | null} basePrice
  * @property {number | null} peakPrice
@@ -41,84 +43,10 @@ import { resolveStockMeta } from './stock-dict.js';
  */
 
 /** @type {Readonly<TaiexTrackingConfig>} */
-export const DEFAULT_TAIEX_CONFIG = Object.freeze({
-  code: 'TAIEX',
-  name: '台灣加權指數',
-  enName: 'TAIEX',
-  sector: '大盤加權指數',
-  startDate: '2026-11-27',
-  enabled: true
-});
+export const DEFAULT_TAIEX_CONFIG = Object.freeze(defaultConfig.taiex);
 
 /** @type {ReadonlyArray<Readonly<TrackedStockEntry>>} */
-export const DEFAULT_TRACKED_STOCKS = Object.freeze([
-  Object.freeze({
-    code: '2312',
-    name: '金寶',
-    enName: 'Kinpo Electronics',
-    sector: '電子代工 / AI 伺服器電源題材',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 28.5,
-    peakPrice: 36.8,
-    dipPrice: 26.2
-  }),
-  Object.freeze({
-    code: '2317',
-    name: '鴻海',
-    enName: 'Foxconn',
-    sector: 'AI 伺服器機櫃 / 電子代工龍頭',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 175.0,
-    peakPrice: 222.0,
-    dipPrice: 165.0
-  }),
-  Object.freeze({
-    code: '2330',
-    name: '台積電',
-    enName: 'TSMC',
-    sector: '晶圓代工龍頭 / 權值核心',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 960.0,
-    peakPrice: 1160.0,
-    dipPrice: 915.0
-  }),
-  Object.freeze({
-    code: '2603',
-    name: '長榮',
-    enName: 'Evergreen Marine',
-    sector: '航運高股息景氣股',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 188.0,
-    peakPrice: 242.0,
-    dipPrice: 176.0
-  }),
-  Object.freeze({
-    code: '3231',
-    name: '緯創',
-    enName: 'Wistron',
-    sector: 'AI 伺服器核心指標股',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 102.0,
-    peakPrice: 128.0,
-    dipPrice: 95.0
-  }),
-  Object.freeze({
-    code: '3481',
-    name: '群創',
-    enName: 'Innolux',
-    sector: '光電面板景氣循環股',
-    startDate: '2026-11-26',
-    enabled: true,
-    basePrice: 16.5,
-    peakPrice: 21.5,
-    dipPrice: 14.8
-  })
-]);
+export const DEFAULT_TRACKED_STOCKS = Object.freeze(defaultConfig.stocks.map(entry => Object.freeze(entry)));
 
 /** @type {ReadonlyMap<string, Readonly<TrackedStockEntry>>} */
 const DEFAULT_STOCK_MAP = new Map(DEFAULT_TRACKED_STOCKS.map(item => [item.code, item]));
@@ -165,15 +93,16 @@ function parseEnabledFlag(rawEnabled) {
 }
 
 /**
- * 解析並驗證選填啟用日（支援 `YYYY-MM-DD` 或 `YYYY/MM/DD`）。
+ * 解析並驗證選填追蹤日期（支援 `YYYY-MM-DD` 或 `YYYY/MM/DD`）。
  * @param {unknown} rawDate
+ * @param {string} [label]
  * @returns {string}
  */
-function parseStartDate(rawDate) {
+function parseTrackingDate(rawDate, label = '啟用') {
   const text = String(rawDate ?? '').trim().replaceAll('/', '-');
   if (!text || text === '-' || text === 'null') return '';
   if (!validDate(text)) {
-    throw new Error(`無效的啟用日期：${String(rawDate)}`);
+    throw new Error(`無效的${label}日期：${String(rawDate)}`);
   }
   return text;
 }
@@ -204,6 +133,11 @@ export function normalizeStockEntry(raw) {
   const rawEnName = String(obj.enName ?? obj.en_name ?? obj['英文名稱'] ?? '').trim();
   const rawSector = String(obj.sector ?? obj.industry_category ?? obj['產業分類'] ?? obj['產業'] ?? '').trim();
   const rawStartDate = obj.startDate ?? obj.start_date ?? obj['啟用日'] ?? obj['起算日'] ?? obj['開始日期'];
+  const startDate = parseTrackingDate(rawStartDate);
+  const endDate = parseTrackingDate(obj.endDate ?? obj.end_date ?? obj['最後追蹤日'], '最後追蹤');
+  if (startDate && endDate && endDate < startDate) {
+    throw new Error(`最後追蹤日早於啟用日：${code}`);
+  }
   const rawEnabled = obj.enabled ?? obj.active ?? obj['啟用'] ?? obj['是否啟用'] ?? obj['狀態'];
 
   return {
@@ -211,7 +145,8 @@ export function normalizeStockEntry(raw) {
     name: rawName || preset?.name || meta.name || code,
     enName: rawEnName || preset?.enName || meta.enName || '',
     sector: rawSector || preset?.sector || meta.sector || '台股觀測標的',
-    startDate: parseStartDate(rawStartDate),
+    startDate,
+    ...(endDate ? { endDate } : {}),
     enabled: parseEnabledFlag(rawEnabled),
     basePrice: parseOptionalPrice(obj.basePrice ?? obj.base_price ?? obj['基準價'], preset?.basePrice ?? null),
     peakPrice: parseOptionalPrice(obj.peakPrice ?? obj.peak_price ?? obj['高點價'], preset?.peakPrice ?? null),
@@ -258,6 +193,9 @@ const CSV_HEADER_ALIASES = Object.freeze({
   '起算日': 'startDate',
   '開始日期': 'startDate',
   '追蹤起日': 'startDate',
+  enddate: 'endDate',
+  end_date: 'endDate',
+  '最後追蹤日': 'endDate',
   enabled: 'enabled',
   active: 'enabled',
   '啟用': 'enabled',
@@ -453,7 +391,7 @@ export function parseTrackedStocksConfig(input) {
       name: String(rawTaiex.name ?? DEFAULT_TAIEX_CONFIG.name).trim() || DEFAULT_TAIEX_CONFIG.name,
       enName: String(rawTaiex.enName ?? DEFAULT_TAIEX_CONFIG.enName).trim() || DEFAULT_TAIEX_CONFIG.enName,
       sector: String(rawTaiex.sector ?? DEFAULT_TAIEX_CONFIG.sector).trim() || DEFAULT_TAIEX_CONFIG.sector,
-      startDate: parseStartDate(rawTaiex.startDate ?? DEFAULT_TAIEX_CONFIG.startDate) || DEFAULT_TAIEX_CONFIG.startDate,
+      startDate: parseTrackingDate(rawTaiex.startDate ?? DEFAULT_TAIEX_CONFIG.startDate) || DEFAULT_TAIEX_CONFIG.startDate,
       enabled: parseEnabledFlag(rawTaiex.enabled)
     };
   }
@@ -514,7 +452,7 @@ function escapeCSVCell(value) {
  */
 export function serializeTrackedStocksCSV(entries) {
   const normalized = deduplicateStocks(entries.map(item => normalizeStockEntry(item)));
-  const header = 'code,name,enName,sector,startDate,enabled,basePrice,peakPrice,dipPrice';
+  const header = 'code,name,enName,sector,startDate,enabled,basePrice,peakPrice,dipPrice,endDate';
   const lines = [header];
   for (const item of normalized) {
     lines.push([
@@ -526,7 +464,8 @@ export function serializeTrackedStocksCSV(entries) {
       item.enabled ? 'true' : 'false',
       item.basePrice ?? '',
       item.peakPrice ?? '',
-      item.dipPrice ?? ''
+      item.dipPrice ?? '',
+      item.endDate ?? ''
     ].map(escapeCSVCell).join(','));
   }
   return lines.join('\n') + '\n';
@@ -550,8 +489,7 @@ export function serializeTrackedStocksJSON(entriesOrConfig) {
 
 /**
  * 依指定交易日回傳當日應納入追蹤／稽核的股票代號清單（含已達啟用日的大盤 `TAIEX`）。
- * 僅回傳 `enabled !== false` 且 `!startDate || dateStr >= startDate` 之標的，
- * 確保新增標的設定未來或當日 `startDate` 後不會影響過去歷史日期的稽核結果。
+ * 回傳啟用且指定交易日在追蹤期間內的標的，包含啟用日與最後追蹤日。
  *
  * @param {TrackedStocksConfig | ReadonlyArray<TrackedStockInput>} configOrEntries
  * @param {string} dateStr
@@ -590,6 +528,7 @@ export function activeTrackedCodesForDate(configOrEntries, dateStr, taiexStartDa
     if (entry.code === 'TAIEX') continue;
     if (entry.enabled === false) continue;
     if (entry.startDate && normalizedDate < entry.startDate) continue;
+    if (entry.endDate && normalizedDate > entry.endDate) continue;
     if (!seen.has(entry.code)) {
       seen.add(entry.code);
       activeCodes.push(entry.code);
@@ -601,4 +540,22 @@ export function activeTrackedCodesForDate(configOrEntries, dateStr, taiexStartDa
   }
 
   return activeCodes;
+}
+
+/** @param {string | null} jsonText @param {string | null} csvText */
+export function resolveTrackingConfig(jsonText, csvText) {
+  const baseConfig = jsonText?.trim()
+    ? parseTrackedStocksConfig(jsonText)
+    : { version: 1, taiex: { ...DEFAULT_TAIEX_CONFIG }, stocks: DEFAULT_TRACKED_STOCKS.map(item => ({ ...item })) };
+
+  if (csvText?.trim()) {
+    const csvConfig = parseTrackedStocksConfig(csvText);
+    const csvHasExplicitTaiex = /(?:^|\r?\n)\s*"?TAIEX"?\s*(?:,|$)/i.test(csvText);
+    return {
+      version: baseConfig.version,
+      taiex: csvHasExplicitTaiex ? csvConfig.taiex : baseConfig.taiex,
+      stocks: csvConfig.stocks
+    };
+  }
+  return baseConfig;
 }

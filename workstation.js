@@ -3,7 +3,7 @@ import { forecastClosePath } from './shared/forecast-model.js';
 import { computeTechnicalIndicators, applyBaselineRule, computePriceDelta, formatPriceDelta, scoreGranvilleRule, summarizeGranvillePoints, GRANVILLE_RULE_ORDER } from './shared/indicators.js';
 import { parseCSVToJSON } from './shared/data-parser.js';
 import { findPremarketRecord } from './shared/premarket.js';
-import { DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeTrackedStocksCSV, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
+import { activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeTrackedStocksCSV, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
 import { BUILTIN_STOCK_NAMES, TWSE_OPENAPI_ENDPOINTS, parseFinMindStockInfo, parseTwseStockDayAll, parseStockNamesPayload, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
 import { exportStrategyScreenshot } from './shared/screenshot-card.js';
 import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary } from './shared/external-signals.js';
@@ -184,23 +184,19 @@ const GRANVILLE_RULES_INFO = {
   }
 };
 
-const FALLBACK_PRESETS = {
-  '3481': { code: '3481', name: '群創', enName: 'Innolux', sector: '光電面板景氣循環股', basePrice: 16.5, peakPrice: 21.5, dipPrice: 14.8 },
-  '2312': { code: '2312', name: '金寶', enName: 'Kinpo Electronics', sector: '電子代工 / AI 伺服器電源題材', basePrice: 28.5, peakPrice: 36.8, dipPrice: 26.2 },
-  '3231': { code: '3231', name: '緯創', enName: 'Wistron', sector: 'AI 伺服器核心指標股', basePrice: 102.0, peakPrice: 128.0, dipPrice: 95.0 },
-  '2330': { code: '2330', name: '台積電', enName: 'TSMC', sector: '晶圓代工龍頭 / 權值核心', basePrice: 960.0, peakPrice: 1160.0, dipPrice: 915.0 },
-  '2317': { code: '2317', name: '鴻海', enName: 'Foxconn', sector: 'AI 伺服器機櫃 / 電子代工龍頭', basePrice: 175.0, peakPrice: 222.0, dipPrice: 165.0 },
-  '2603': { code: '2603', name: '長榮', enName: 'Evergreen Marine', sector: '航運高股息景氣股', basePrice: 188.0, peakPrice: 242.0, dipPrice: 176.0 }
-};
+const initialTrackedEntries = DEFAULT_TRACKED_STOCKS.map(entry => normalizeStockEntry(entry));
+const STOCK_PRESETS = Object.fromEntries(initialTrackedEntries.map(entry => [entry.code, entry]));
 
-const initialTrackedEntries = (Array.isArray(DEFAULT_TRACKED_STOCKS) && DEFAULT_TRACKED_STOCKS.length
-  ? DEFAULT_TRACKED_STOCKS
-  : Object.values(FALLBACK_PRESETS)
-).map(entry => normalizeStockEntry(entry)).filter(Boolean);
+function trackingDateForWatchlist() {
+  const { date, hour } = calendar.taipeiClock();
+  let day = hour >= 17 ? calendar.shiftDate(date, 1) : date;
+  while (!(calendar.isTradingDate(day) ?? calendar.isWeekday(day))) day = calendar.shiftDate(day, 1);
+  return day;
+}
 
-const STOCK_PRESETS = { ...FALLBACK_PRESETS };
-for (const entry of initialTrackedEntries) {
-  STOCK_PRESETS[entry.code] = { ...STOCK_PRESETS[entry.code], ...entry };
+function officialStockEntries(entries) {
+  const active = new Set(activeTrackedCodesForDate(entries, trackingDateForWatchlist(), null));
+  return entries.filter(entry => active.has(entry.code));
 }
 
 // ==========================================
@@ -215,8 +211,8 @@ const state = {
   twseLatestQuotes: {},
   twseSnapshotLoaded: false,
   officialStocks: initialTrackedEntries.map(entry => ({ ...entry })),
-  officialCodeSet: new Set(['TAIEX', ...initialTrackedEntries.filter(e => e.enabled !== false).map(e => e.code)]),
-  watchlist: initialTrackedEntries.filter(e => e.enabled !== false).map(entry => ({ ...entry })),
+  officialCodeSet: new Set(['TAIEX', ...officialStockEntries(initialTrackedEntries).map(e => e.code)]),
+  watchlist: officialStockEntries(initialTrackedEntries).map(entry => ({ ...entry })),
   hasCustomWatchlist: false,
   liveCandlesMap: {},
   manualPrices: { RECENT_FORECAST: {}, FULL_CYCLE: {} },
@@ -317,7 +313,7 @@ function isMarketIndex() {
 }
 
 function isOfficialTrackedStock(code = state.selectedStockCode) {
-  return code === 'TAIEX' || state.officialCodeSet.has(code);
+  return state.officialCodeSet.has(code);
 }
 
 function isInWatchlist(code = state.selectedStockCode) {
@@ -485,25 +481,24 @@ function escapeHtmlAttr(value) {
 async function loadTrackedStocksConfig() {
   if (typeof fetch !== 'function') return state.officialStocks;
   try {
-    const response = await fetch('./data/tracked-stocks.json', { cache: 'no-cache' });
-    if (!response.ok) return state.officialStocks;
-    const text = await response.text();
-    const entries = parseTrackedStocksText(text).filter(item => item.code !== 'TAIEX');
-    if (entries.length) {
-      state.officialStocks = entries;
-      state.officialCodeSet = new Set(['TAIEX', ...entries.filter(e => e.enabled !== false).map(e => e.code)]);
-      for (const entry of entries) {
-        STOCK_PRESETS[entry.code] = { ...STOCK_PRESETS[entry.code], ...entry };
-      }
-      if (!state.hasCustomWatchlist) {
-        state.watchlist = entries.filter(e => e.enabled !== false).map(e => ({ ...e }));
-      }
-      renderPresetButtons();
-      renderWatchlistModal();
-      renderSummaryBanner();
-      renderPremarketSummary();
-      updateStockSuggestions();
-    }
+    const readConfig = async path => {
+      const response = await fetch(path, { cache: 'no-cache' });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    };
+    const [json, csv] = await Promise.all([
+      readConfig('./data/tracked-stocks.json'),
+      readConfig('./data/tracked-stocks.csv')
+    ]);
+    const config = resolveTrackingConfig(json, csv);
+    state.officialStocks = config.stocks;
+    const entries = officialStockEntries(config.stocks);
+    state.officialCodeSet = new Set(entries.map(entry => entry.code));
+    if (config.taiex.enabled) state.officialCodeSet.add('TAIEX');
+    for (const entry of config.stocks) STOCK_PRESETS[entry.code] = { ...entry };
+    if (!state.hasCustomWatchlist) state.watchlist = entries.map(entry => ({ ...entry }));
+    refreshWatchlistUI();
   } catch {}
   return state.officialStocks;
 }
@@ -771,7 +766,7 @@ function resetWatchlistToDefault() {
   state.stockNames = {};
   storageRemove(STORAGE_KEYS.watchlist);
   storageRemove(STORAGE_KEYS.customNames);
-  state.watchlist = state.officialStocks.filter(e => e.enabled !== false).map(entry => ({ ...entry }));
+  state.watchlist = officialStockEntries(state.officialStocks).map(entry => ({ ...entry }));
   refreshWatchlistUI();
   renderMainChartSVG();
 }
@@ -1661,9 +1656,12 @@ function renderPresetButtons() {
   const container = document.getElementById('preset-buttons-container');
   if (!container) return;
   const presets = getPresetsMap();
+  const visible = state.watchlist.filter(item => item.enabled !== false);
+  const visibleCodes = new Set(visible.map(item => item.code));
+  const official = state.officialStocks.filter(item => state.officialCodeSet.has(item.code) && !visibleCodes.has(item.code));
   const items = [
     { code: 'TAIEX', name: '大盤' },
-    ...state.watchlist.filter(item => item.enabled !== false).map(item => ({
+    ...[...visible, ...official].map(item => ({
       code: item.code,
       name: getStockMeta(item.code, presets).name
     }))

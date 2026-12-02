@@ -6,9 +6,11 @@ import { validDate } from '../shared/trading-calendar.js';
 import { readStart } from './taiex.mjs';
 import { direction, isDirection } from '../shared/daily-model.js';
 import { activeTrackedCodesForDate } from '../shared/tracked-stocks.js';
-import { isTradingDate, shiftDate, symbols, taipeiClock, trackedStocksConfig } from './price-tracking-market.mjs';
+import { isTradingDate, shiftDate, taipeiClock, trackedStocksConfig } from './price-tracking-market.mjs';
 
-export async function livePerformance(records, start, end, targets = symbols) {
+const activeStocksForDate = date => activeTrackedCodesForDate(trackedStocksConfig, date, null);
+
+export async function livePerformance(records, start, end, targets = activeStocksForDate) {
   let days = 0, complete = 0, timely = 0, expected = 0;
   const versions = new Map();
   for (let date = start; date <= end; date = shiftDate(date, 1)) {
@@ -53,10 +55,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const records = new MonthlyRecords(fileURLToPath(new URL('../data/daily-price-tracking', import.meta.url)));
   const average = (sum, n, unit) => n ? (sum / n).toFixed(3) + unit : '—';
   const first = (await readStart()) || trackedStocksConfig.taiex?.startDate || null;
-  const activeStocksForDate = date => activeTrackedCodesForDate(trackedStocksConfig, date, null);
-  const enabledCount = trackedStocksConfig.stocks.filter(s => s.enabled !== false).length;
-  const stockLabel = enabledCount === 6 ? '六檔個股' : `${enabledCount} 檔追蹤個股`;
-  const groups = [{ label: stockLabel, targets: activeStocksForDate, from: start, unit: '元' }];
+  const groups = [{ label: '追蹤個股', targets: activeStocksForDate, from: start, unit: '元' }];
   if (first && first <= end && trackedStocksConfig.taiex?.enabled !== false) {
     groups.push({ label: '大盤', targets: ['TAIEX'], from: first > start ? first : start, unit: '點' });
   }

@@ -3,7 +3,9 @@
 [![每日行情排程](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/daily-price-tracking.yml/badge.svg?branch=main&event=schedule)](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/daily-price-tracking.yml?query=branch%3Amain+event%3Aschedule)
 [![行情異常稽核](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/tracking-incidents.yml/badge.svg?branch=main&event=schedule)](https://github.com/iankingh/tw-stock-strategy-lab/actions/workflows/tracking-incidents.yml?query=branch%3Amain+event%3Aschedule)
 
-追蹤台灣加權指數（`TAIEX`）與六檔台股（`2312` 金寶、`2317` 鴻海、`2330` 台積電、`2603` 長榮、`3231` 緯創、`3481` 群創）的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
+追蹤台灣加權指數（`TAIEX`）與追蹤清單內個股的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
+
+要新增或移除正式追蹤個股，請編輯 [data/tracked-stocks.json](data/tracked-stocks.json)。批次排程與網頁共用這份清單。若建立非空的 `data/tracked-stocks.csv`，兩者都優先採用 CSV 的個股設定。[清單欄位與 CSV 格式](docs/operations.md#自訂觀察清單與排程追蹤標的)
 
 > **本工具僅供技術分析教學與研究參考。模擬結果不代表實際未來走勢，也不構成投資建議。**
 
@@ -53,7 +55,7 @@ npm run build:css
 
 ## 工作站功能與操作
 
-首頁進站預設顯示台灣加權指數（以「點」計），可切換預設六檔或輸入任意台股代號查詢（個股以「元」計；手機版可展開「選標的」並用「回大盤」返回）。
+首頁進站預設顯示台灣加權指數（以「點」計），可切換追蹤個股或輸入任意台股代號查詢（個股以「元」計；手機版可展開「選標的」並用「回大盤」返回）。
 
 - **日 K 與 44 日情境走勢**：大盤採同源證交所日 K（`data/taiex.json`）、個股採 FinMind 日 K；右側依 `shared/forecast-model.js`（`workstation-ma20-v2`）產生 44 個交易日模擬走勢與 B2／B3／S4 預設情境點。
 - **互動檢視與濾網**：點選 K 線、情境卡片、底部「葛蘭碧八大法則 × 三大濾網」速查表或鍵盤左右鍵即可鎖定交易日並檢視四維度技術訊號；展開「圖層與法則」可調整 MA10／MA20／MA60 與布林通道標準差。

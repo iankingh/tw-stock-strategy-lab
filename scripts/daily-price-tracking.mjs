@@ -10,7 +10,7 @@ import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '
 import { MonthlyRecords } from './price-tracking-records.mjs';
 import { activeTrackedCodesForDate } from '../shared/tracked-stocks.js';
 import {
-  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, symbols, taipeiClock, trackedStocksConfig, trackingLabel
+  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, taipeiClock, trackedStocksConfig, trackingLabel
 } from './price-tracking-market.mjs';
 
 import { validDate } from '../shared/trading-calendar.js';
