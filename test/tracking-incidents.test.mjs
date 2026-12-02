@@ -82,3 +82,38 @@ test('每個失敗嘗試保留失敗步驟與原因，成功重跑不覆寫', as
   assert.match(journal.added[0], /record \/ 取得價格、尚缺 1 筆收盤價/);
   assert.equal(recordedReason('2026-11-19T10:00:00Z other output'), '');
 });
+
+test('主排程延遲未出現但資料已齊時只記日誌不計入 newGaps，實際缺資料才計入 newGaps', async t => {
+  const { records, journal } = await fixture(t);
+  for (const stock of trackingSymbols(day)) {
+    await records.update(day, stock, {
+      forecast_close: '1', forecast_at: day + ' 06:10:00', actual_close: '2',
+      actual_recorded_at: day + ' 17:20:00', model_version: 'workstation-ma20-v2',
+      previous_close: '1', forecast_direction: '漲'
+    });
+  }
+  const { previous, dates } = pathCalendar(day);
+  const edition = {};
+  for (const stock of trackingSymbols(day)) {
+    const row = await records.get(day, stock);
+    edition[stock] = {
+      trade_date: day, stock_id: stock, daily_model_version: row.model_version, model_version: 'workstation-ma20-v2',
+      history_through: previous, generated_at: row.forecast_at, direction: row.forecast_direction,
+      targets: dates.map(date => ({ date, method: 'scenario', close: row.forecast_close }))
+    };
+  }
+  await saveEdition(records, day, edition);
+
+  // 所有主排程皆延遲未出現，但備援已準時補齊所有單日、五日與收盤資料
+  await auditDay(day, new Date(day + 'T18:30:00+08:00'), [], records, journal);
+  assert.ok(journal.added.some(line => line.includes('07:00 盤前預測 | 查無排程紀錄')));
+  assert.ok(journal.added.some(line => line.includes('盤前預測 | 資料已齊')));
+  assert.ok(journal.added.some(line => line.includes('收盤資料 | 資料已齊')));
+  assert.equal(journal.newGaps, 0);
+
+  // 若另一交易日實際缺少資料，newGaps 必須 > 0 以觸發工作失敗警示
+  const missingFixture = await fixture(t);
+  await auditDay(day, new Date(day + 'T18:30:00+08:00'), [], missingFixture.records, missingFixture.journal);
+  assert.ok(missingFixture.journal.newGaps > 0);
+  assert.ok(missingFixture.journal.added.some(line => line.includes('期限內缺資料')));
+});

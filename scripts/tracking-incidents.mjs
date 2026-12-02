@@ -77,8 +77,7 @@ export async function auditDay(day, now, runs, records, journal, targetsForDay =
       if (time !== '09:15') affected.add(time < '09:00' ? 'forecast' : 'close');
     }
     if (!run) {
-      const added = await journal.add(day, 'slot-' + time + '-missing', time + ' ' + label, '查無排程紀錄', local(now), '稽核時未找到對應的 GitHub 工作。');
-      if (added) journal.newGaps++;
+      await journal.add(day, 'slot-' + time + '-missing', time + ' ' + label, '查無排程紀錄', local(now), '稽核時未找到對應的 GitHub 工作。');
     } else if (Date.parse(run.created_at) > deadline) {
       await journal.add(day, 'slot-' + time + '-late', time + ' ' + label, '延遲建立', local(run.created_at), '[查看工作](' + run.html_url + ')');
     } else if (previouslyMissing) {

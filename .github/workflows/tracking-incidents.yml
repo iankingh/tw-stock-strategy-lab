@@ -1,12 +1,8 @@
 name: 行情異常稽核
 
 on:
-  workflow_run:
-    workflows: [台股每日股價紀錄, 台股盤前與收盤備援]
-    types: [completed]
-    branches: [main]
   schedule:
-    - cron: '37 8,10,18,20,23 * * *'
+    - cron: '37 10,19,23 * * *'
       timezone: Asia/Taipei
   workflow_dispatch:
 
@@ -29,6 +25,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: main
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -45,12 +42,13 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'data: 保存行情異常紀錄與稽核進度'
-          if ! git push origin HEAD:main; then
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then git pull --rebase origin main; fi
+          done
+          exit 1
       - name: 標示本次新發現的缺漏
         if: steps.inspect.outputs.new_gaps != '0'
         run: |
-          echo '::error::發現尚未執行的排程或未補齊的行情，詳見每月異常紀錄。'
+          echo '::error::發現期限內未補齊的行情資料，詳見每月異常紀錄。'
           exit 1

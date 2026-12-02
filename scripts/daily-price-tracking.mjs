@@ -308,9 +308,12 @@ export async function checkCloses(records, dates, start = indexStart) {
   if (missing.length) throw new Error(`尚缺 ${missing.length} 筆收盤價`);
 }
 
-// 排程延遲跨午夜時，收盤任務仍屬於最近一次已到期的台灣晚間排程。
+// 排程延遲跨午夜時，各主排程仍屬於最近一次已到期的台灣排程。
 export function closeScheduleDate(now, schedule) {
-  const slot = { '0 17 * * *': '17:00', '45 17 * * *': '17:45' }[schedule];
+  const slot = {
+    '0 7 * * *': '07:00', '20 7 * * *': '07:20', '15 9 * * *': '09:15',
+    '0 17 * * *': '17:00', '45 17 * * *': '17:45'
+  }[schedule];
   return slot && now.timestamp.slice(11, 16) < slot ? shiftDate(now.date, -1) : now.date;
 }
 
@@ -364,7 +367,7 @@ async function main(mode, requestedDate, option) {
   if (mode === 'audit') return auditForecasts(date, now);
   if (mode === 'check-close') return checkCloses(new MonthlyRecords(recordsDirectory), await retryDates(date, !requestedDate || option === '--backlog'));
   if (mode === 'forecast') await summary(`盤前工作實際啟動時間（台灣）：${now.timestamp}，目標交易日 ${date}。`);
-  if (mode === 'forecast' && date !== now.date) {
+  if (mode === 'forecast' && requestedDate && date !== now.date) {
     throw new Error('Forecasts can only be recorded on their target trading date');
   }
   if (mode !== 'forecast' && date === now.date && now.hour < closeStartHour) {

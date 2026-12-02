@@ -179,13 +179,38 @@ test('兩條證交所路徑均失敗時，摘要留存股票與 HTTP 錯誤，�
   assert.equal((await disk.get(date, '3481')).actual_close, 30.25);
 });
 
-test('晚間補抓延遲跨午夜時對應原交易日與原月份', () => {
-  const clock = time => ({ date: '2026-12-01', timestamp: '2026-12-01 ' + time });
+test('主排程（盤前、盤前稽核與晚間收盤）延遲跨午夜時對應原交易日與原月份', async t => {
+  const clock = time => ({ date: '2026-12-01', timestamp: '2026-12-01 ' + time, hour: Number(time.slice(0, 2)) });
+  assert.equal(closeScheduleDate(clock('01:00:00'), '0 7 * * *'), '2026-11-30');
+  assert.equal(closeScheduleDate(clock('06:59:59'), '0 7 * * *'), '2026-11-30');
+  assert.equal(closeScheduleDate(clock('07:00:00'), '0 7 * * *'), '2026-12-01');
+  assert.equal(closeScheduleDate(clock('07:19:59'), '20 7 * * *'), '2026-11-30');
+  assert.equal(closeScheduleDate(clock('07:20:00'), '20 7 * * *'), '2026-12-01');
+  assert.equal(closeScheduleDate(clock('00:15:00'), '15 9 * * *'), '2026-11-30');
+  assert.equal(closeScheduleDate(clock('09:14:59'), '15 9 * * *'), '2026-11-30');
+  assert.equal(closeScheduleDate(clock('09:15:00'), '15 9 * * *'), '2026-12-01');
   assert.equal(closeScheduleDate(clock('02:45:00'), '45 17 * * *'), '2026-11-30');
   assert.equal(closeScheduleDate(clock('17:00:00'), '0 17 * * *'), '2026-12-01');
   assert.equal(closeScheduleDate(clock('17:44:59'), '45 17 * * *'), '2026-11-30');
   assert.equal(closeScheduleDate(clock('17:45:00'), '45 17 * * *'), '2026-12-01');
   assert.equal(closeScheduleDate(clock('07:00:00'), undefined), '2026-12-01');
+
+  // 盤前排程延遲跨午夜至隔日凌晨：前日資料已齊時不失敗，前日實際缺漏時仍報錯
+  const records = await tempRecords(t);
+  const prevDay = '2026-11-20';
+  const nextMorning = { date: '2026-11-21', timestamp: '2026-11-21 01:00:00', hour: 1 };
+  const row = {
+    previous_close: '10', forecast_close: '10.50', forecast_direction: '漲',
+    forecast_at: prevDay + ' 06:10:00', model_version: forecastVersion
+  };
+  for (const stock of [...symbols, 'TAIEX']) await records.update(prevDay, stock, row);
+  await runForecast(records, prevDay, nextMorning, () => assert.fail('資料已齊不應重抓'), () => nextMorning, '2026-11-19');
+
+  const missingRecords = await tempRecords(t);
+  await assert.rejects(
+    runForecast(missingRecords, prevDay, nextMorning, () => assert.fail('逾時不應抓取'), () => nextMorning, '2026-11-19'),
+    /超出 06:00 至 09:00 前的寫入時段/
+  );
 });
 
 test('準時率包含全日缺席，價差與方向只計入已配對的實盤紀錄', async t => {
