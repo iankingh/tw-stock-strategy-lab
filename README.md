@@ -9,7 +9,7 @@
 
 > **本工具僅供技術分析教學與研究參考。模擬結果不代表實際未來走勢，也不構成投資建議。**
 
-[預測模型與發布格式](docs/forecast.md) · [排程、重現與排查](docs/operations.md) · [維護決策](docs/decisions.md) · [每月行情 CSV](data/daily-price-tracking) · [排程異常月報](data/tracking-incidents) · [專案協作指引](AGENTS.md)
+[文件入口](docs/README.md) · [預測模型與發布格式](docs/forecast.md) · [排程、重現與排查](docs/operations.md) · [維護決策](docs/decisions.md) · [每月行情 CSV](data/daily-price-tracking) · [排程異常月報](data/tracking-incidents) · [專案協作指引](AGENTS.md)
 
 ## 專案目錄結構
 
@@ -21,7 +21,9 @@ tw-stock-strategy-lab/
 ├── shared/                     # 網頁與排程共用 ESM 模組（模型、日曆、CSV、指標）
 ├── scripts/                    # GitHub Actions 執行的排程、補抓、稽核與績效腳本
 ├── data/                       # 每月盤前／收盤 CSV、五日路徑 JSON、大盤日 K 與異常月報
-├── docs/                       # 模型規格（forecast.md）與維運手冊（operations.md）
+├── agents/                     # 工作站、模型發布與文件驗收角色
+├── skills/                     # 可重用的工作站驗收流程
+├── docs/                       # 模型、維運、架構、決策與驗收文件
 ├── research/                   # 歷史封存行情、回測腳本、研究報告與 parameters/
 ├── test/                       # Node.js 單元測試
 └── .github/workflows/          # 每日行情、備援與異常稽核 GitHub Actions

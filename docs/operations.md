@@ -76,3 +76,7 @@ node scripts/daily-price-tracking.mjs check-recovery
    node scripts/sync-stock-names.mjs --offline-seed
    ```
    預設串接證交所官方免金鑰 OpenAPI（`STOCK_DAY_ALL`、`opendata/t187ap03_L`）與櫃買中心 OpenAPI 同步全市場數千檔股票與 ETF 中文名稱及產業別；無外網環境可加 `--offline-seed` 以 `shared/stock-dict.js` 內建字典與既有資料合併產出。
+
+## 部署後核對與回復
+
+依 [GitHub Pages 部署設定](../README.md#部署到-github-pages)發布。Deployments 顯示成功後，開啟工作站，核對首頁、最新盤前預測與異常紀錄。資料缺漏時，依[手動核對與排查](#手動核對與排查)確認受影響日期及標的。若網站程式有問題，維護者可還原該次程式變更後重新部署，並保留同期排程產出的行情檔與日誌。
