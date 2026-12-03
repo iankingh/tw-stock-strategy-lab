@@ -3,6 +3,7 @@
  * @typedef {object} ForecastRecord
  * @property {string} trade_date
  * @property {string} stock_id
+ * @property {string|null} stock_name
  * @property {number|null} forecast_close
  * @property {string|null} forecast_at
  * @property {number|null} actual_close

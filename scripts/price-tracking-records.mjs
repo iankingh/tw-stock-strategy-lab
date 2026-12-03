@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { trackingName } from './price-tracking-market.mjs';
 import { formatJSONToCSV, normalizeRecord, parseCSVToJSON } from '../shared/data-parser.js';
 
 export class MonthlyRecords {
@@ -18,7 +19,10 @@ export class MonthlyRecords {
     });
     const rows = new Map();
     if (text !== null) {
-      for (const row of parseCSVToJSON(text, month)) rows.set(row.trade_date + ':' + row.stock_id, row);
+      for (const row of parseCSVToJSON(text, month)) {
+        row.stock_name ??= trackingName(row.stock_id);
+        rows.set(row.trade_date + ':' + row.stock_id, row);
+      }
     }
     this.months.set(month, rows);
     return rows;
@@ -35,7 +39,7 @@ export class MonthlyRecords {
     const rows = await this.load(month);
     const key = `${date}:${stock}`;
     const oldRow = rows.get(key);
-    const row = normalizeRecord({ ...oldRow, ...values, trade_date: date, stock_id: stock });
+    const row = normalizeRecord({ stock_name: trackingName(stock), ...oldRow, ...values, trade_date: date, stock_id: stock });
     if (oldRow && Object.keys(row).every(key => oldRow[key] === row[key])) return;
     rows.set(key, row);
     this.changed.add(month);

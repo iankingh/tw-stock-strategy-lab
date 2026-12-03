@@ -8,7 +8,7 @@ import { findPremarketRecord, onTimeForecast } from '../shared/premarket.js';
 import { livePerformance } from '../scripts/live-performance.mjs';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
 
-test('排程寫入的九欄在瀏覽器讀回相同價格、獨立方向與台灣時間', async t => {
+test('排程寫入的十欄在瀏覽器讀回相同價格、獨立方向與台灣時間', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'shared-records-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const disk = new MonthlyRecords(dir);
@@ -30,7 +30,8 @@ test('排程寫入的九欄在瀏覽器讀回相同價格、獨立方向與台�
       assert.equal(findPremarketRecord([incomplete], day, row.stock_id), null);
     }
   }
-  assert.match(csv, /2330,2175\.00,/);
+  assert.match(csv, /2330,台積電,2175\.00,/);
+  assert.equal(browserRows.find(row => row.stock_id === 'TAIEX').stock_name, '台灣加權指數');
   assert.equal(formatJSONToCSV(browserRows), csv);
 });
 
@@ -40,6 +41,7 @@ test('CSV 支援 BOM、引號內換行與舊時間格式，缺值留白、代號
   const [row] = parseCSVToJSON(src);
   assert.equal(row.model_version, 'v1, "archive"\nfixture');
   assert.equal(row.stock_id, '0050');
+  assert.equal(row.stock_name, null);
   assert.equal(row.actual_close, null);
   assert.equal(row.actual_recorded_at, null);
   assert.equal(row.forecast_close, 98.125);

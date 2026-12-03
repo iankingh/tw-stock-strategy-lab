@@ -19,6 +19,7 @@ import {
   activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
   normalizeStockEntry,
   parseTrackedStocksText,
+  escapeCSVCell,
   serializeStockList,
   serializeTrackedStocksJSON
 } from '../shared/tracked-stocks.js';
@@ -100,6 +101,7 @@ function workstation(options = {}) {
     activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
     normalizeStockEntry,
     parseTrackedStocksText,
+    escapeCSVCell,
     serializeStockList,
     serializeTrackedStocksJSON,
     BUILTIN_STOCK_NAMES,
@@ -493,13 +495,15 @@ test('股票搜尋支援代號、代號＋股名與純中文股名反查，且 F
   app.ctx.bars = app.chart(Array.from({ length: 25 }, (_, i) => 100 + i), 20);
   vm.runInContext(`
     state.selectedStockCode = '2409';
-    state.stockNames['2409'] = '友達/面板\\\\測試';
+    state.stockNames['2409'] = '友達,面板/顯示\\\\測試';
     state.chartData = bars;
     state.currentBarIndex = bars.findIndex(b => b.isCurrent);
     exportChartDataCSV();
   `, app.ctx);
   assert.doesNotMatch(app.lastDownloadName(), /[\\/]/);
   const csvText = await app.exportedText();
+  assert.match(csvText, /股票代號,股票名稱/);
+  assert.ok(csvText.includes('2409,"友達,面板/顯示'));
   assert.match(csvText, /漲跌價差,漲跌幅\(%\)/);
 
   // 未知四碼（如 9999）匯出檔名與 Toast 不可重複拼接成 9999_9999 或 9999 9999
@@ -641,8 +645,10 @@ test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核�
     '',
     '| 交易日或執行日 | 工作 | 狀態 | 證據時間 | 詳情 |',
     '| --- | --- | --- | --- | --- |',
+    '| 2026-11-26 | 收盤資料 | 同日較晚 | 2026-11-26 18:00:00 | 稽核 |',
     '| 2026-11-26 | 07:00 盤前預測 | 延遲建立 | 2026-11-26 12:38:08 | [查看工作](https://github.com/iankingh/tw-stock-strategy-lab/actions/runs/123) | <!-- 2026-11-26/slot-07:00-late -->',
-    '| 2026-11-26 | 盤前預測 | 資料已齊 | 2026-11-26 07:19:25 | 依每月 CSV 的實際取得時間核對。 | <!-- 2026-11-26/forecast-complete -->'
+    '| 2026-11-26 | 盤前預測 | 資料已齊 | 2026-11-26 07:19:25 | 依每月 CSV 的實際取得時間核對。 | <!-- 2026-11-26/forecast-complete -->',
+    '| 2026-11-27 | 收盤資料 | 最新交易日 | 2026-11-27 18:00:00 | 稽核 |'
   ].join('\n');
 
   const app = workstation({
@@ -658,6 +664,8 @@ test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核�
   assert.equal(app.document.getElementById('incidents-modal').hidden, false);
   assert.match(app.document.getElementById('incidents-last-check').textContent, /2026-12-01/);
   const tableHtml = app.document.getElementById('incidents-table-container').innerHTML;
+  assert.deepEqual(Array.from(vm.runInContext('state.incidents.rows.map(row => row[2])', app.ctx)),
+    ['最新交易日', '同日較晚', '延遲建立', '資料已齊']);
   assert.match(tableHtml, /07:00 盤前預測/);
   assert.match(tableHtml, /延遲建立/);
   assert.doesNotMatch(tableHtml, /slot-07:00-late/);

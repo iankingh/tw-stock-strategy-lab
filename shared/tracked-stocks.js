@@ -444,7 +444,7 @@ export function parseTrackedStocksText(text) {
  * @param {string | number | boolean | null | undefined} value
  * @returns {string}
  */
-function escapeCSVCell(value) {
+export function escapeCSVCell(value) {
   if (value === null || value === undefined) return '';
   const text = String(value);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;

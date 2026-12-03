@@ -69,7 +69,7 @@ node scripts/daily-price-tracking.mjs check-recovery
 2. **使用 CSV**。在 `data/tracked-stocks.csv` 以 `code,name` 作為表頭，每行填一檔。若檔案存在且非空，批次與網頁都優先採用 CSV。舊版含額外欄位的 CSV 與含 `stocks` 的 JSON 仍可匯入。
 
    [個股預設資料](../data/stock-defaults.json) 保存既有標的的啟用日、產業說明與示範價格。新增標的若有明確的稽核起算日，可在這裡依代號設定 `startDate`。缺少起算日時，歷史稽核會將該標的納入所查區間。停止追蹤時，將其追蹤期間記入[歷史清單](../data/retired-tracked-stocks.json)，即可從正式清單移除。工作站於台灣時間 17:00 起顯示下一交易日的正式清單。
-3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「編輯觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。
+3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「我的觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。
 4. **更新全市場台股／ETF 中文名稱靜態檔（`data/tw-stock-names.json`）**：
    ```sh
    node scripts/sync-stock-names.mjs

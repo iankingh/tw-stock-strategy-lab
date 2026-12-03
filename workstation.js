@@ -3,7 +3,7 @@ import { forecastClosePath } from './shared/forecast-model.js';
 import { computeTechnicalIndicators, applyBaselineRule, computePriceDelta, formatPriceDelta, scoreGranvilleRule, summarizeGranvillePoints, GRANVILLE_RULE_ORDER } from './shared/indicators.js';
 import { parseCSVToJSON } from './shared/data-parser.js';
 import { findPremarketRecord } from './shared/premarket.js';
-import { activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeStockList, serializeTrackedStocksJSON } from './shared/tracked-stocks.js';
+import { activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS, normalizeStockEntry, parseTrackedStocksText, serializeStockList, serializeTrackedStocksJSON, escapeCSVCell } from './shared/tracked-stocks.js';
 import { BUILTIN_STOCK_NAMES, TWSE_OPENAPI_ENDPOINTS, parseFinMindStockInfo, parseTwseStockDayAll, parseStockNamesPayload, resolveStockMeta, searchStockSuggestions } from './shared/stock-dict.js';
 import { exportStrategyScreenshot } from './shared/screenshot-card.js';
 import { EXTERNAL_SIGNAL_LINKS, parseTrumpCodeReport, parseTxNightSummary } from './shared/external-signals.js';
@@ -1327,6 +1327,7 @@ function parseIncidentsMarkdown(markdown) {
       rows.push(cells);
     }
   }
+  rows.sort((a, b) => b[0].localeCompare(a[0]) || (b[3] ?? '').localeCompare(a[3] ?? ''));
   return { title, note, headers, rows };
 }
 
@@ -1512,9 +1513,9 @@ function renderExternalSignalsPanel() {
       txSummaryEl.style.color = '#e2e8f0';
       txMetaEl.textContent = '';
     } else {
-      txSummaryEl.textContent = '目前無快取盤後結算值，請點右上角期交所盤後即時行情查詢。';
+      txSummaryEl.textContent = '暫無夜盤收盤資料，可至期交所查看盤後即時行情。';
       txSummaryEl.style.color = '#cbd5e1';
-      txMetaEl.textContent = '台指期（TX）盤後時段 15:00–次日 05:00';
+      txMetaEl.textContent = '';
     }
   }
 }
@@ -2614,11 +2615,13 @@ function exportChartDataCSV() {
   const stock = getCurrentStock();
   const levels = isMarketIndex() ? ['開盤指數(點)', '最高指數(點)', '最低指數(點)', '收盤指數(點)'] : ['開盤價', '最高價', '最低價', '收盤價'];
   const changeColName = isMarketIndex() ? '漲跌點數' : '漲跌價差';
-  const headers = ['日期(YYYY/MM/DD)', '區間類型', ...levels, changeColName, '漲跌幅(%)', state.maPeriod === 60 ? 'MA60（選定週期）' : `MA${state.maPeriod}`, 'MA60', '布林上軌', '布林下軌', '乖離率(%)', 'MACD(DIF)', 'MACD(DEA)', '葛蘭碧買賣點', '關鍵K線(PA)'];
+  const headers = ['日期(YYYY/MM/DD)', '股票代號', '股票名稱', '區間類型', ...levels, changeColName, '漲跌幅(%)', state.maPeriod === 60 ? 'MA60（選定週期）' : `MA${state.maPeriod}`, 'MA60', '布林上軌', '布林下軌', '乖離率(%)', 'MACD(DIF)', 'MACD(DEA)', '葛蘭碧買賣點', '關鍵K線(PA)'];
   const rows = state.chartData.map((d) => {
     const delta = getCandleDelta(d);
     return [
       d.date,
+      stock.code,
+      stock.name === stock.code ? '' : stock.name,
       getCandleSourceLabel(d),
       d.open,
       d.high,
@@ -2638,7 +2641,7 @@ function exportChartDataCSV() {
     ];
   });
 
-  const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.map(escapeCSVCell).join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
   const filePrefix = formatStockFilePrefix(stock.code, stock.name);
   triggerBlobDownload(blob, `${filePrefix}_葛蘭碧2個月預測報表.csv`);

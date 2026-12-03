@@ -29,9 +29,14 @@ export const trackedStocks = trackedStocksConfig.stocks;
 
 const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
 
-export function trackingLabel(code) {
+export function trackingName(code) {
   const { name } = resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames });
-  return name && name !== code ? `${code} ${name}` : code;
+  return name !== code ? name : null;
+}
+
+export function trackingLabel(code) {
+  const name = trackingName(code);
+  return name ? `${code} ${name}` : code;
 }
 
 const calendarCache = new Map();

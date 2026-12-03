@@ -3,12 +3,12 @@ import { isDirection } from './daily-model.js';
 
 /** @typedef {import('./types.js').ForecastRecord} ForecastRecord */
 const titles = {
-  trade_date: '交易日', stock_id: '股票代號', forecast_close: '預測收盤價', forecast_at: '預測時間',
+  trade_date: '交易日', stock_id: '股票代號', stock_name: '股票名稱', forecast_close: '預測收盤價', forecast_at: '預測時間',
   actual_close: '實際收盤價', actual_recorded_at: '收盤價取得時間', model_version: '策略版本',
   previous_close: '昨收', forecast_direction: '預測方向'
 };
 const columns = /** @type {(keyof ForecastRecord)[]} */ (Object.keys(titles));
-const required = columns.slice(0, 4);
+const required = ['trade_date', 'stock_id', 'forecast_close', 'forecast_at'];
 const supported = new Set(Object.keys(titles));
 const aliases = new Map(Object.entries(titles).map(([key, title]) => [title, key]));
 const legacy = 'trade_date,stock_id,forecast_close,forecast_at,history_through,previous_close,model_version,actual_close,actual_recorded_at,actual_source';
@@ -72,7 +72,7 @@ export function normalizeRecord(raw) {
   }
   const label = valueOrNull(raw.forecast_direction);
   return {
-    trade_date: day, stock_id: id, forecast_close: price(raw.forecast_close), forecast_at: timestamp(raw.forecast_at),
+    trade_date: day, stock_id: id, stock_name: valueOrNull(raw.stock_name), forecast_close: price(raw.forecast_close), forecast_at: timestamp(raw.forecast_at),
     actual_close: price(raw.actual_close), actual_recorded_at: timestamp(raw.actual_recorded_at),
     model_version: valueOrNull(raw.model_version), previous_close: price(raw.previous_close),
     forecast_direction: isDirection(label) ? label : null
