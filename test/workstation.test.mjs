@@ -547,6 +547,41 @@ test('盤前預估卡、圖表 HUD、四維度副標皆同步顯示漲跌差額�
   assert.match(app.document.getElementById('checklist-date-subtitle').textContent, /\+0\.50 \(\+\d+\.\d+%\)/);
 });
 
+test('群創買賣點價格在桌面及手機沿收盤刻度排序', () => {
+  const app = workstation();
+  const svg = app.document.getElementById('main-strategy-svg');
+  vm.runInContext(`
+    state.selectedStockCode = '3481';
+    state.chartData = enrichCandlesWithIndicatorsAndForecast([
+      { date: '2026/12/07', open: 34.90, high: 34.95, low: 32.40, close: 32.90 },
+      { date: '2026/12/08', open: 33.00, high: 34.70, low: 32.50, close: 34.05 }
+    ], 20, 2);
+    state.chartData[0].rule = 'S3';
+    state.chartData[1].rule = 'B4';
+    state.currentBarIndex = 1;
+  `, app.ctx);
+
+  for (const width of [334, 889]) {
+    svg.clientWidth = width;
+    const readMarkers = () => [...svg.innerHTML.matchAll(
+      /<g data-bar-index="([01])"[^>]*>\s*<circle cx="[^"]+" cy="([^"]+)"[^>]*>[\s\S]*?<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)<\/text>/g
+    )].toSorted((a, b) => Number(a[1]) - Number(b[1])).map(([, , closeY, labelX, labelY, text]) => ({
+      closeY: Number(closeY), labelX: Number(labelX), labelY: Number(labelY), text
+    }));
+    vm.runInContext('resetChartSelection()', app.ctx);
+    const markers = readMarkers();
+    assert.deepEqual(markers.map(marker => marker.text), ['S3 32.90', 'B4 34.05']);
+    assert.ok(markers[0].labelY > markers[1].labelY, '32.90 元的標籤應顯示在 34.05 元下方');
+    for (const [index, marker] of markers.entries()) {
+      vm.runInContext(`focusBarIndex(${index})`, app.ctx);
+      const crosshair = svg.innerHTML.match(/<line [^>]*y1="([^"]+)"[^>]*stroke-dasharray="3,3"/g).at(-1);
+      assert.equal(marker.closeY, Number(crosshair.match(/y1="([^"]+)"/)[1]));
+      assert.equal(marker.labelY, marker.closeY + 4);
+      assert.deepEqual(readMarkers(), markers);
+    }
+  }
+});
+
 test('底部八大買賣點矩陣全列價格與時間、規則定位優先最近歷史點、截圖承載完整八點與台北時間', async () => {
   let capturedShot = null;
   const app = workstation({

@@ -2212,40 +2212,54 @@ function renderMainChartSVG() {
     </g>`);
   });
 
-  // 葛蘭碧八大買賣點標籤（附價位資訊）
+  // 買賣點價格對齊收盤刻度，標籤只沿水平方向避讓。
   if (state.filters.granville) {
     const labels = [];
-    const signals = chartData.filter(bar => GRANVILLE_RULES_INFO[bar.rule]);
-    signals.sort((a, b) => Number(b.index === activeCandle.index) - Number(a.index === activeCandle.index));
-    for (const bar of signals) {
+    const leaders = [];
+    const markers = [];
+    const signals = chartData.filter(bar => GRANVILLE_RULES_INFO[bar.rule])
+      .map(bar => ({ bar, x: getX(bar.index), y: getY(bar.close) }));
+    // 優先排基準日，讓標籤位置不受游標或選取日期影響。
+    signals.sort((a, b) => Number(b.bar.index === currentBarIndex) - Number(a.bar.index === currentBarIndex));
+    for (const { bar, x, y } of signals) {
       const isBuy = GRANVILLE_RULES_INFO[bar.rule].type === 'BUY';
-      const x = getX(bar.index);
-      const anchorY = getY(isBuy ? bar.low : bar.high);
       const offset = isBuy ? 1 : -1;
       const priceText = isMarketIndex()
         ? Math.round(bar.close).toLocaleString('zh-TW')
-        : bar.close.toFixed(compact ? 1 : 2);
-      const markerText = compact ? `${bar.rule} ${priceText}` : `${bar.rule} ${priceText}`;
-      const boxWidth = Math.max(46, Math.round(markerText.length * 6.3 + 12));
-      const labelX = Math.min(width - padRight - boxWidth / 2 - 2, Math.max(padLeft + boxWidth / 2 + 2, x));
+        : bar.close.toFixed(2);
+      const markerText = `${bar.rule} ${priceText}`;
+      const halfWidth = Math.max(23, Math.ceil((markerText.length * 6.4 + 8) / 2));
+      const minX = padLeft + halfWidth + 2;
+      const maxX = width - padRight - halfWidth - 2;
+      const preferredX = x + offset * (halfWidth + 8);
+      const blocked = [
+        ...signals.filter(point => Math.abs(point.y - y) < 14)
+          .map(point => ({ left: point.x - halfWidth - 5, right: point.x + halfWidth + 5 })),
+        ...labels.filter(label => Math.abs(label.y - y) < 20)
+          .map(label => ({ left: label.x - label.halfWidth - halfWidth - 6, right: label.x + label.halfWidth + halfWidth + 6 }))
+      ];
+      const labelX = [preferredX, minX, maxX, ...blocked.flatMap(({ left, right }) => [left, right])]
+        .sort((a, b) => Math.abs(a - preferredX) - Math.abs(b - preferredX))
+        .find(candidate => candidate >= minX && candidate <= maxX &&
+          !blocked.some(({ left, right }) => candidate > left && candidate < right));
       const color = bar.index === activeCandle.index ? '#fbbf24' : isBuy ? colors.upBorder : colors.downBorder;
-      const labelY = [18, 38, 58, 78].map(distance => anchorY + offset * distance).find(y =>
-        y >= 32 && y <= mainHeight - 12 &&
-        !labels.some(label => Math.abs(label.x - labelX) < (label.w + boxWidth) / 2 + 6 && Math.abs(label.y - y) < 19)
-      );
-      if (labelY === undefined) {
-        svgParts.push(`<circle data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" cx="${x}" cy="${anchorY}" r="4" fill="${color}" class="cursor-pointer" />`);
+      const attributes = `data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" class="cursor-pointer"`;
+      if (labelX === undefined) {
+        markers.push(`<circle ${attributes} cx="${x}" cy="${y}" r="4" fill="${color}" />`);
         continue;
       }
-      labels.push({ x: labelX, y: labelY, w: boxWidth });
-      svgParts.push(`
-        <g data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" class="cursor-pointer">
-          <line x1="${x}" y1="${anchorY}" x2="${labelX}" y2="${labelY}" stroke="${color}" />
-          <rect x="${labelX - boxWidth / 2}" y="${labelY - 9}" width="${boxWidth}" height="18" rx="4" fill="#0f172a" stroke="${color}" />
-          <text x="${labelX}" y="${labelY + 4}" fill="#f8fafc" font-size="10.5" font-family="monospace" text-anchor="middle">${markerText}</text>
+      labels.push({ x: labelX, y, halfWidth });
+      const labelEdge = labelX - Math.sign(labelX - x) * halfWidth;
+      leaders.push(`<line x1="${x}" y1="${y}" x2="${labelEdge}" y2="${y}" stroke="${color}" />`);
+      markers.push(`
+        <g ${attributes}>
+          <circle cx="${x}" cy="${y}" r="3" fill="${color}" />
+          <rect x="${labelX - halfWidth}" y="${y - 9}" width="${2 * halfWidth}" height="18" rx="4" fill="#0f172a" stroke="${color}" />
+          <text x="${labelX}" y="${y + 4}" fill="#f8fafc" font-size="10.5" font-family="monospace" text-anchor="middle">${markerText}</text>
         </g>
       `);
     }
+    svgParts.push(`<g pointer-events="none">${leaders.join('')}</g>`, ...markers);
   }
 
   // 下方 MACD 面板
