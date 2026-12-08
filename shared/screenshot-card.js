@@ -28,8 +28,10 @@ function escapeXml(text) {
 export function sanitizeScreenshotFilename(part) {
   return String(part ?? '')
     .trim()
-    .replace(/[/\\?%*:|"<>]/g, '_')
-    .replace(/\s+/g, '_');
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f/\\?%*:|"<>]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^\.+/, '');
 }
 
 /**
@@ -202,7 +204,11 @@ export function prepareStandaloneChartSVG(svgElement, options = {}) {
         const labelText = hasPriceAlready ? sDate : (sDate ? `${priceStr} · ${sDate}` : priceStr);
         const boxW = Math.max(46, labelText.length * 6.2 + 10);
         const clampedX = Math.min(vbWidth - boxW / 2 - 8, Math.max(boxW / 2 + 8, rawX));
-        const noteY = Math.min(vbHeight - 40, Math.max(22, rawY + (isBuy ? 16 : -20)));
+        const preferredY = rawY + (isBuy ? 18 : -22);
+        const flippedY = rawY + (isBuy ? -22 : 18);
+        const noteY = preferredY >= 20 && preferredY <= vbHeight - 40
+          ? preferredY
+          : Math.min(vbHeight - 40, Math.max(20, flippedY));
 
         if (marker.tagName && marker.tagName.toLowerCase() === 'g' && typeof marker.appendChild === 'function') {
           const pill = ownerDoc.createElementNS(SVG_NS, 'rect');
@@ -287,7 +293,11 @@ export function prepareStandaloneChartSVG(svgElement, options = {}) {
         const labelText = hasPriceAlready ? sDate : (sDate ? `${priceStr} · ${sDate}` : priceStr);
         const boxW = Math.max(46, labelText.length * 6.2 + 10);
         const clampedX = Math.min(vbWidth - boxW / 2 - 8, Math.max(boxW / 2 + 8, rawX));
-        const noteY = Math.min(vbHeight - 40, Math.max(22, rawY + (isBuy ? 16 : -20)));
+        const preferredY = rawY + (isBuy ? 18 : -22);
+        const flippedY = rawY + (isBuy ? -22 : 18);
+        const noteY = preferredY >= 20 && preferredY <= vbHeight - 40
+          ? preferredY
+          : Math.min(vbHeight - 40, Math.max(20, flippedY));
         const stroke = isBuy ? '#f87171' : '#34d399';
         const extra =
           `<rect x="${(clampedX - boxW / 2).toFixed(1)}" y="${(noteY - 10).toFixed(1)}" width="${boxW.toFixed(1)}" height="14" rx="3" fill="#0f172a" fill-opacity="0.92" stroke="${stroke}" stroke-width="0.8" data-signal-annotation="true" />` +
@@ -373,7 +383,13 @@ function loadSvgImage(svgString, ImageCtor) {
   return new Promise((resolve) => {
     const img = new ImageCtor();
     const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => resolve(img), () => resolve(img));
+      } else {
+        resolve(img);
+      }
+    };
     img.onerror = () => resolve(null);
     img.src = dataUrl;
   });
@@ -430,7 +446,9 @@ function canvasToPngBlob(canvas, BlobCtor) {
 function normalizeStrategyCardPayload(payload) {
   const safePayload = payload && typeof payload === 'object' ? payload : {};
   const stockObj = safePayload.stock && typeof safePayload.stock === 'object' ? safePayload.stock : {};
-  const code = String(stockObj.code || safePayload.code || safePayload.stockCode || 'TAIEX').trim();
+  const rawCodeInput = String(stockObj.code || safePayload.code || safePayload.stockCode || '').trim();
+  // 缺少代號時，只有明確標示大盤才採 TAIEX，避免未知標的被誤標為加權指數。
+  const code = rawCodeInput || (safePayload.isIndex === true ? 'TAIEX' : '未知標的');
   const isIndex = typeof safePayload.isIndex === 'boolean' ? safePayload.isIndex : code === 'TAIEX';
   const name = String(
     stockObj.name || safePayload.name || safePayload.stockName || (isIndex ? '台灣加權指數' : code)
@@ -596,24 +614,41 @@ export async function renderStrategyCardToBlob(payload) {
     throw new Error('目前環境缺少 document.createElement，無法建立策略圖卡畫布。');
   }
 
+  const naturalSvgDims = info.svgInput
+    ? resolveSvgDimensions(info.svgInput, {})
+    : { width: 960, height: 480, vbWidth: 960, vbHeight: 480 };
+
+  const cardW = Math.max(980, Math.min(1280, Math.max(naturalSvgDims.width, 932) + 48));
+  const padX = 24;
+  const innerW = cardW - padX * 2;
+  const chartBoxW = innerW;
+  // 限制手機窄版 SVG 高度上限，避免窄圖被過度拉長變形，並以 2x 目標像素寬高輸出 SVG 防 Safari 模糊
+  const maxChartBoxH = 600;
+  const chartBoxH = Math.min(
+    maxChartBoxH,
+    Math.max(260, Math.round(chartBoxW * (naturalSvgDims.height / Math.max(1, naturalSvgDims.width))))
+  );
+  const fitRatio = Math.min(chartBoxW / Math.max(1, naturalSvgDims.width), chartBoxH / Math.max(1, naturalSvgDims.height));
+  const imgDrawW = Math.round(naturalSvgDims.width * fitRatio);
+  const imgDrawH = Math.round(naturalSvgDims.height * fitRatio);
+  const imgOffsetX = Math.round((chartBoxW - imgDrawW) / 2);
+  const imgOffsetY = Math.round((chartBoxH - imgDrawH) / 2);
+
   const preparedSvg = info.svgInput
     ? prepareStandaloneChartSVG(info.svgInput, {
+        width: Math.round(imgDrawW * info.scale),
+        height: Math.round(imgDrawH * info.scale),
         chartData: info.bars,
         isIndex: info.isIndex,
         annotateSignals: true
       })
-    : { svgString: '', width: 960, height: 480 };
+    : { svgString: '', width: imgDrawW, height: imgDrawH };
 
-  const cardW = Math.max(980, Math.min(1280, preparedSvg.width + 48));
-  const padX = 24;
-  const innerW = cardW - padX * 2;
-  const chartDrawW = innerW;
-  const chartDrawH = Math.max(260, Math.round(chartDrawW * (preparedSvg.height / Math.max(1, preparedSvg.width))));
   const hasSubMeta = Boolean(info.premarketText);
   const headerH = hasSubMeta ? 132 : 108;
   const matrixSectionH = 228;
   const footerH = 30;
-  const cardH = headerH + chartDrawH + matrixSectionH + footerH + 24;
+  const cardH = headerH + chartBoxH + matrixSectionH + footerH + 24;
 
   const canvas = doc.createElement('canvas');
   canvas.width = Math.round(cardW * info.scale);
@@ -636,6 +671,11 @@ export async function renderStrategyCardToBlob(payload) {
   // ==========================================
   // (a) 頂部資訊列：代號+中文名、收盤價、+- 差額(% 數)、參數、盤前預估、台灣截圖時間戳
   // ==========================================
+  const priceBlockX = Math.round(cardW * 0.40);
+  const leftMaxW = Math.max(200, priceBlockX - padX - 18);
+  const centerMaxW = Math.round(cardW * 0.25);
+  const rightMaxW = Math.round(cardW * 0.33);
+
   const hasDistinctName = Boolean(info.name && info.name !== info.code);
   const titleText = info.isIndex
     ? `台灣加權指數（${info.code}）`
@@ -644,12 +684,12 @@ export async function renderStrategyCardToBlob(payload) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#f8fafc';
   ctx.font = `bold 24px ${CARD_FONT_FAMILY}`;
-  ctx.fillText(titleText, padX, 40);
+  ctx.fillText(titleText, padX, 40, leftMaxW);
 
   if (info.sector) {
     ctx.fillStyle = '#94a3b8';
     ctx.font = `12px ${CARD_FONT_FAMILY}`;
-    ctx.fillText(info.sector, padX, 60);
+    ctx.fillText(info.sector, padX, 60, leftMaxW);
   }
 
   // 最新收盤價與紅漲綠跌差額百分比
@@ -665,23 +705,22 @@ export async function renderStrategyCardToBlob(payload) {
             ? '#10b981'
             : '#e2e8f0';
 
-  const priceBlockX = Math.round(cardW * 0.42);
   ctx.fillStyle = '#94a3b8';
   ctx.font = `12px ${CARD_FONT_FAMILY}`;
-  ctx.fillText(`最新收盤${info.latestDate ? '（' + info.latestDate + '）' : ''}`, priceBlockX, 24);
+  ctx.fillText(`最新收盤${info.latestDate ? '（' + info.latestDate + '）' : ''}`, priceBlockX, 24, centerMaxW);
 
   ctx.fillStyle = deltaColor;
   ctx.font = `bold 24px ${CARD_MONO_FAMILY}`;
-  ctx.fillText(priceDisplay, priceBlockX, 50);
+  ctx.fillText(priceDisplay, priceBlockX, 50, centerMaxW);
 
   ctx.font = `bold 14px ${CARD_MONO_FAMILY}`;
-  ctx.fillText(info.priceDeltaText, priceBlockX, 70);
+  ctx.fillText(info.priceDeltaText, priceBlockX, 70, centerMaxW + 24);
 
   // 右上角：台灣時間截圖時間戳（Asia/Taipei YYYY-MM-DD HH:mm:ss）
   ctx.textAlign = 'right';
   ctx.fillStyle = '#fbbf24';
   ctx.font = `bold 12px ${CARD_MONO_FAMILY}`;
-  ctx.fillText(`台灣時間 ${info.capturedAt} (Asia/Taipei)`, cardW - padX, 30);
+  ctx.fillText(`台灣時間 ${info.capturedAt} (Asia/Taipei)`, cardW - padX, 30, rightMaxW);
 
   const maParamStr =
     `指標參數：MA${info.maPeriod}` +
@@ -690,32 +729,32 @@ export async function renderStrategyCardToBlob(payload) {
     (info.biasPct !== null ? ` · 乖離 ${info.biasPct > 0 ? '+' : ''}${info.biasPct.toFixed(2)}%` : '');
   ctx.fillStyle = '#cbd5e1';
   ctx.font = `12px ${CARD_FONT_FAMILY}`;
-  ctx.fillText(maParamStr, cardW - padX, 52);
+  ctx.fillText(maParamStr, cardW - padX, 52, rightMaxW);
 
   if (hasSubMeta) {
     ctx.textAlign = 'left';
     drawBox(ctx, padX, 82, innerW, 34, 6, '#111827', '#1e293b', 1);
     ctx.fillStyle = '#fcd34d';
     ctx.font = `12px ${CARD_FONT_FAMILY}`;
-    ctx.fillText(info.premarketText, padX + 12, 103);
+    ctx.fillText(info.premarketText, padX + 12, 103, innerW - 24);
   }
 
   // ==========================================
   // (b) 中段 K 線策略主圖
   // ==========================================
   const chartY = headerH;
-  drawBox(ctx, padX, chartY, chartDrawW, chartDrawH, 8, CHART_BG, '#1e293b', 1.2);
+  drawBox(ctx, padX, chartY, chartBoxW, chartBoxH, 8, CHART_BG, '#1e293b', 1.2);
   if (preparedSvg.svgString) {
     const svgImg = await loadSvgImage(preparedSvg.svgString, ImageCtor);
     if (svgImg && typeof ctx.drawImage === 'function') {
-      ctx.drawImage(svgImg, padX, chartY, chartDrawW, chartDrawH);
+      ctx.drawImage(svgImg, padX + imgOffsetX, chartY + imgOffsetY, imgDrawW, imgDrawH);
     }
   }
 
   // ==========================================
   // (c) 底部 2×4「葛蘭碧八大買賣點價格與時間一覽表」
   // ==========================================
-  const matrixTop = chartY + chartDrawH + 18;
+  const matrixTop = chartY + chartBoxH + 18;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#f8fafc';
   ctx.font = `bold 15px ${CARD_FONT_FAMILY}`;
@@ -777,18 +816,20 @@ export async function renderStrategyCardToBlob(payload) {
       ctx.fillText(`${pctSign}${pt.changePct.toFixed(2)}%`, x + cellW - 10, y + 50);
     }
 
-    // 日期與觸發條件說明
+    // 日期與觸發條件說明（加上 maxWidth 防止窄欄左右文字重疊）
+    const dateMaxW = Math.floor(cellW * 0.50);
+    const hintMaxW = Math.floor(cellW * 0.42);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#cbd5e1';
     ctx.font = `11.5px ${CARD_MONO_FAMILY}`;
     const dateDisplay = pt.date ? formatToSlashDate(pt.date) : '—';
-    ctx.fillText(`日期：${dateDisplay}`, x + 10, y + 74);
+    ctx.fillText(`日期：${dateDisplay}`, x + 10, y + 74, dateMaxW);
 
     if (pt.conditionHint) {
       ctx.textAlign = 'right';
       ctx.fillStyle = '#64748b';
       ctx.font = `10.5px ${CARD_FONT_FAMILY}`;
-      ctx.fillText(pt.conditionHint, x + cellW - 10, y + 74);
+      ctx.fillText(pt.conditionHint, x + cellW - 10, y + 74, hintMaxW);
     }
   });
 
@@ -869,7 +910,9 @@ export async function exportStrategyScreenshot(payload, options = {}) {
       : taipeiClock(safePayload.now instanceof Date ? safePayload.now : new Date()).timestamp;
 
   const stockObj = safePayload.stock && typeof safePayload.stock === 'object' ? safePayload.stock : {};
-  const rawCode = String(stockObj.code || safePayload.code || safePayload.stockCode || 'TAIEX');
+  const rawCode = String(
+    stockObj.code || safePayload.code || safePayload.stockCode || (safePayload.isIndex === true ? 'TAIEX' : '')
+  );
   const rawName = String(stockObj.name || safePayload.name || safePayload.stockName || (rawCode === 'TAIEX' ? '台灣加權指數' : ''));
   const safeCode = sanitizeScreenshotFilename(rawCode) || 'STOCK';
   const safeName = sanitizeScreenshotFilename(rawName);

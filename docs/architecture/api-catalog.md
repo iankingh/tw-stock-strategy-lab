@@ -1,10 +1,11 @@
 # 頁面與 API 對照
 
-路由相對於網站根目錄。GitHub Pages 使用 `/tw-stock-strategy-lab/`，所以同源資料以相對路徑讀取。首頁直接存取靜態檔案與跨來源 API，呼叫端均在 [workstation.js](../../workstation.js)。
+路由相對於網站根目錄。GitHub Pages 使用 `/tw-stock-strategy-lab/`，所以同源資料以相對路徑讀取。首頁直接存取靜態檔案與跨來源 API，主要呼叫端在 [workstation.js](../../workstation.js)，預設清單與欄位預設值亦於模組載入時由 [shared/tracked-stocks.js](../../shared/tracked-stocks.js) 讀取。
 
 | 頁面 | 觸發動作 | API | 方法與路徑 | 程式入口 |
 | --- | --- | --- | --- | --- |
-| `/` 首頁 | 進入首頁 | `TRACKING-JSON` | `GET ./data/tracked-stocks.json` | `loadTrackedStocksConfig` |
+| `/` 首頁 | 進入首頁（模組載入） | `STOCK-DEFAULTS` | `GET ./data/stock-defaults.json` | `shared/tracked-stocks.js` |
+| `/` 首頁 | 進入首頁 | `TRACKING-JSON` | `GET ./data/tracked-stocks.json` | `shared/tracked-stocks.js`、`loadTrackedStocksConfig` |
 | `/` 首頁 | 進入首頁 | `TRACKING-CSV` | `GET ./data/tracked-stocks.csv` | `loadTrackedStocksConfig` |
 | `/` 首頁 | 進入首頁 | `STOCK-NAMES` | `GET ./data/tw-stock-names.json` | `loadStaticStockNames` |
 | `/` 首頁 | 進入首頁 | `TWSE-SNAPSHOT` | `GET https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | `loadTwseOpenApiSnapshot` |

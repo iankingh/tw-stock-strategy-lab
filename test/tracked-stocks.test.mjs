@@ -11,6 +11,7 @@ import {
   normalizeStockEntry,
   parseTrackedStocksConfig,
   parseTrackedStocksText,
+  resolveTrackingConfig,
   serializeTrackedStocksCSV,
   serializeTrackedStocksJSON
 } from '../shared/tracked-stocks.js';
@@ -25,7 +26,7 @@ import {
   searchStockSuggestions
 } from '../shared/stock-dict.js';
 import { buildStockNamesPayload, syncStockNames } from '../scripts/sync-stock-names.mjs';
-import { loadTrackedStocksConfig, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
+import { latestTPExPrices, loadTrackedStocksConfig, symbols, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
 import { trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { Journal, auditDay, recordedReason } from '../scripts/tracking-incidents.mjs';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
@@ -409,4 +410,45 @@ test('證交所 OpenAPI 解析器（parseTwseStockDayAll、parseTwseCompanyInfo�
     updatedAt: '2026-12-01'
   });
   assert.deepEqual(built.stocks['9958'], { name: '世紀鋼', sector: '鋼鐵工業', market: 'twse' });
+});
+
+test('相容研究回測 symbols 匯出、retiredStocks 保留防呆、中文缺漏日誌與上櫃 OpenAPI 收盤', async t => {
+  // 1. symbols 維持 2026-11-26 初始六檔，供 research/backtest.mjs 與 five-day-backtest.mjs 穩定執行
+  assert.deepEqual(symbols, ['2312', '2317', '2330', '2603', '3231', '3481']);
+
+  // 2. parseTrackedStocksConfig / serializeTrackedStocksJSON / resolveTrackingConfig 皆保留 retiredStocks
+  const roundTripped = parseTrackedStocksConfig(JSON.parse(serializeTrackedStocksJSON(trackedStocksConfig)));
+  assert.equal(roundTripped.retiredStocks?.length, 3);
+  const withCsvOverride = resolveTrackingConfig(
+    serializeTrackedStocksJSON(trackedStocksConfig),
+    'code,name\n2330,台積電\n'
+  );
+  assert.equal(withCsvOverride.retiredStocks?.length, 3);
+
+  // 3. activeTrackedCodesForDate 傳入原始字串代號與 retiredStocks 混合時不拋錯
+  const rawMixedConfig = {
+    version: 1,
+    taiex: { ...DEFAULT_TAIEX_CONFIG, startDate: '2026-11-26' },
+    stocks: ['2330', { 股票代號: '3481' }],
+    retiredStocks: [{ code: '2317', name: '鴻海', startDate: '2026-11-26', endDate: '2026-12-02', enabled: true }]
+  };
+  assert.deepEqual(activeTrackedCodesForDate(rawMixedConfig, '2026-12-02'), ['2317', '2330', '3481', 'TAIEX']);
+  assert.deepEqual(activeTrackedCodesForDate(rawMixedConfig, '2026-12-03'), ['2330', '3481', 'TAIEX']);
+
+  // 4. recordedReason 支援含中文名稱的缺漏標的日誌格式
+  assert.equal(
+    recordedReason('2026-12-03T09:15:10.000Z 缺漏標的：2330 台積電、00679B 元大美債20年。'),
+    '缺漏標的：2330 台積電、00679B 元大美債20年。'
+  );
+
+  // 5. latestTPExPrices 正確解析櫃買 OpenAPI 民國日期與上櫃／債券 ETF 收盤價
+  t.mock.method(globalThis, 'fetch', async () => Response.json([
+    { Date: '1151203', SecuritiesCompanyCode: '00679B', CompanyName: '元大美債20年', Close: '29.85' },
+    { Date: '1151203', SecuritiesCompanyCode: '6488', CompanyName: '環球晶', Close: '420.50' },
+    { Date: '1151202', SecuritiesCompanyCode: '8069', CompanyName: '元太', Close: '280.00' }
+  ]));
+  const tpexQuotes = await latestTPExPrices('2026-12-03');
+  assert.equal(tpexQuotes.get('00679B'), 29.85);
+  assert.equal(tpexQuotes.get('6488'), 420.5);
+  assert.equal(tpexQuotes.has('8069'), false);
 });

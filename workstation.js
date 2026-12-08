@@ -238,7 +238,8 @@ const state = {
     note: '',
     headers: [],
     rows: [],
-    lastCheck: ''
+    lastCheck: '',
+    requestId: 0
   },
   externalSignals: {
     trump: null,
@@ -589,7 +590,11 @@ async function loadTwseOpenApiSnapshot() {
       mergeDynamicStockDict(parsed.dict, true);
     }
     state.twseSnapshotLoaded = true;
-    renderSummaryBanner();
+    if (state.chartMode === 'FULL_CYCLE') {
+      rebuildAndRenderAll();
+    } else {
+      renderSummaryBanner();
+    }
     return parsed;
   } catch {
     return null;
@@ -669,17 +674,22 @@ function addWatchlistStock(rawCodeOrName, customName = '') {
   }
 
   const preset = STOCK_PRESETS[resolved.code];
-  const entry = normalizeStockEntry({
-    code: resolved.code,
-    name: finalName,
-    enName: resolved.enName || preset?.enName || '',
-    sector: resolved.sector || preset?.sector || '自選觀測標的',
-    startDate: preset?.startDate || todayInTaipei(),
-    enabled: true,
-    basePrice: preset?.basePrice ?? null,
-    peakPrice: preset?.peakPrice ?? null,
-    dipPrice: preset?.dipPrice ?? null
-  });
+  let entry;
+  try {
+    entry = normalizeStockEntry({
+      code: resolved.code,
+      name: finalName,
+      enName: resolved.enName || preset?.enName || '',
+      sector: resolved.sector || preset?.sector || '自選觀測標的',
+      startDate: preset?.startDate || todayInTaipei(),
+      enabled: true,
+      basePrice: preset?.basePrice ?? null,
+      peakPrice: preset?.peakPrice ?? null,
+      dipPrice: preset?.dipPrice ?? null
+    });
+  } catch {
+    return { ok: false, message: `代號 ${resolved.code} 格式暫不支援加入觀察清單。` };
+  }
   state.watchlist.push(entry);
   persistWatchlist();
   refreshWatchlistUI();
@@ -823,19 +833,21 @@ function openWatchlistModal() {
   updateWatchlistCodePreview();
   renderWatchlistModal();
   modal.hidden = false;
+  document.getElementById('watchlist-add-code')?.focus?.();
 }
 
 function closeWatchlistModal() {
   const modal = document.getElementById('watchlist-modal');
-  if (!modal) return;
+  if (!modal || modal.hidden) return;
   modal.hidden = true;
+  document.getElementById('open-watchlist-btn')?.focus?.();
 }
 
 function renderWatchlistModal() {
   const listEl = document.getElementById('watchlist-items-list');
   if (!listEl) return;
   if (!state.watchlist.length) {
-    listEl.innerHTML = '<p class="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400">目前自訂清單為空（僅保留大盤 TAIEX）。可於上方新增股票，或點選「重設回預設清單」。</p>';
+    listEl.innerHTML = '<p class="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400">目前個人自選清單為空（導覽列仍顯示大盤與預設排程標的）。可於上方新增自選股票，或點選「重設回預設清單」。</p>';
     return;
   }
   const presets = getPresetsMap();
@@ -886,7 +898,9 @@ function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbStdMult,
     rule: null,
     paPattern: null,
     divergence: null,
-    source: index ? 'twse' : 'finmind',
+    source: index ? 'twse' : (c.isTwseOpenApi ? 'twse' : 'finmind'),
+    isTwseOpenApi: Boolean(c.isTwseOpenApi),
+    twseChange: safeNumber(c.twseChange),
     isCurrent: idx === rawCandles.length - 1,
     isForecast: false
   }));
@@ -957,13 +971,22 @@ function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbStdMult,
   const allBars = [...historyBars, ...forecastBars];
   computeTechnicalIndicators(allBars, maPeriod, bbStdMult);
 
+  if (historyBars.length === 1 && historyBars[0].isTwseOpenApi && Number.isFinite(historyBars[0].twseChange)) {
+    const firstBar = allBars[0];
+    const delta = computePriceDelta(firstBar.close, firstBar.close - historyBars[0].twseChange);
+    if (delta.change !== null && delta.changePct !== null) {
+      firstBar.change = delta.change;
+      firstBar.changePct = delta.changePct;
+    }
+  }
+
   applyBaselineRule(allBars[historyBars.length - 1]);
   return allBars.slice(Math.max(0, historyBars.length - 56)).map((bar, index) => ({ ...bar, index }));
 }
 
 function generateDemoDataset(code, maPeriod, bbStdMult, manualPrice) {
   const seedPrice = ((parseInt(code, 10) || 2330) % 85) + 18;
-  const liveClose = state.liveCandlesMap[code]?.at(-1)?.close;
+  const realClose = latestCloseForStock(todayInTaipei(), code)?.price ?? null;
   const presetCandidate = getPresetsMap()[code];
   const hasPresetRange = Number.isFinite(presetCandidate?.basePrice) && presetCandidate.basePrice > 0 &&
     Number.isFinite(presetCandidate?.peakPrice) && presetCandidate.peakPrice > 0 &&
@@ -971,18 +994,19 @@ function generateDemoDataset(code, maPeriod, bbStdMult, manualPrice) {
 
   let preset;
   if (code === 'TAIEX') {
-    preset = Number.isFinite(liveClose) && liveClose > 0
-      ? { basePrice: liveClose * 0.9, peakPrice: liveClose, dipPrice: liveClose * 0.84 }
-      : { basePrice: 36000, peakPrice: 40500, dipPrice: 33500 };
+    preset = { basePrice: 36000, peakPrice: 40500, dipPrice: 33500 };
   } else if (hasPresetRange) {
     preset = presetCandidate;
-  } else if (Number.isFinite(liveClose) && liveClose > 0) {
-    preset = { basePrice: liveClose * 0.9, peakPrice: liveClose, dipPrice: liveClose * 0.84 };
+  } else if (Number.isFinite(realClose) && realClose > 0) {
+    preset = { basePrice: realClose * 0.9, peakPrice: realClose, dipPrice: realClose * 0.84 };
   } else {
     preset = { basePrice: seedPrice, peakPrice: seedPrice * 1.24, dipPrice: seedPrice * 0.86 };
   }
 
-  const scale = manualPrice ? manualPrice / preset.peakPrice : 1;
+  const targetPeak = (Number.isFinite(manualPrice) && manualPrice > 0)
+    ? manualPrice
+    : (Number.isFinite(realClose) && realClose > 0 ? realClose : preset.peakPrice);
+  const scale = targetPeak / preset.peakPrice;
   const basePrice = preset.basePrice * scale;
   const peakPrice = preset.peakPrice * scale;
   const dipPrice = preset.dipPrice * scale;
@@ -1132,7 +1156,9 @@ function buildCandleFromTwseQuote(quote, today) {
     high,
     low,
     close,
-    volume
+    volume,
+    isTwseOpenApi: true,
+    twseChange: safeNumber(quote.change)
   };
 }
 
@@ -1279,7 +1305,7 @@ function getIncidentMonths(baseDate = todayInTaipei()) {
   const currentMonth = String(baseDate ?? '').slice(0, 7) || '2026-12';
   const months = [];
   let cursor = currentMonth + '-01';
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 36; i++) {
     const ym = cursor.slice(0, 7);
     if (!months.includes(ym)) months.push(ym);
     if (ym <= '2026-11') break;
@@ -1333,6 +1359,7 @@ function parseIncidentsMarkdown(markdown) {
 
 async function loadIncidentsReport(month) {
   const targetMonth = month || state.incidents.month || todayInTaipei().slice(0, 7);
+  const reqId = ++state.incidents.requestId;
   state.incidents.month = targetMonth;
   state.incidents.status = 'loading';
   renderIncidentsModal();
@@ -1348,8 +1375,10 @@ async function loadIncidentsReport(month) {
       fetch(`./data/tracking-incidents/${targetMonth}.md`, { cache: 'no-cache' }),
       fetch('./data/tracking-incidents/last-check.json', { cache: 'no-cache' }).catch(() => null)
     ]);
+    if (reqId !== state.incidents.requestId) return;
     if (checkRes?.ok) {
       const progress = await checkRes.json().catch(() => null);
+      if (reqId !== state.incidents.requestId) return;
       state.incidents.lastCheck = calendar.validDate(progress?.lastCheck) ? progress.lastCheck : '';
     }
     if (mdRes.status === 404) {
@@ -1359,7 +1388,9 @@ async function loadIncidentsReport(month) {
     } else if (!mdRes.ok) {
       throw new Error(`HTTP ${mdRes.status}`);
     } else {
-      const parsed = parseIncidentsMarkdown(await mdRes.text());
+      const mdText = await mdRes.text();
+      if (reqId !== state.incidents.requestId) return;
+      const parsed = parseIncidentsMarkdown(mdText);
       state.incidents.title = parsed.title;
       state.incidents.note = parsed.note;
       state.incidents.headers = parsed.headers;
@@ -1367,6 +1398,7 @@ async function loadIncidentsReport(month) {
       state.incidents.status = parsed.rows.length ? 'ready' : 'empty';
     }
   } catch {
+    if (reqId !== state.incidents.requestId) return;
     state.incidents.status = 'error';
   }
   renderIncidentsModal();
@@ -1376,13 +1408,15 @@ function openIncidentsModal(month) {
   const modal = document.getElementById('incidents-modal');
   if (!modal) return Promise.resolve();
   modal.hidden = false;
+  document.getElementById('close-incidents-btn')?.focus?.();
   return loadIncidentsReport(month || state.incidents.month || todayInTaipei().slice(0, 7));
 }
 
 function closeIncidentsModal() {
   const modal = document.getElementById('incidents-modal');
-  if (!modal) return;
+  if (!modal || modal.hidden) return;
   modal.hidden = true;
+  document.getElementById('open-incidents-btn')?.focus?.();
 }
 
 function renderIncidentsModal() {
@@ -1562,7 +1596,9 @@ function renderChartDataSource() {
   const isDemo = state.chartMode === 'FULL_CYCLE';
   const lastDate = state.liveCandlesMap[state.selectedStockCode]?.at(-1)?.date;
   const cached = state.quoteStatus === 'error' || state.quoteStatus === 'not-found';
-  const provider = isMarketIndex() ? '證交所' : 'FinMind';
+  const provider = isMarketIndex()
+    ? '證交所'
+    : (baseCandle?.isTwseOpenApi ? '證交所 OpenAPI' : 'FinMind');
   const failure = state.quoteStatus === 'not-found' ? `查無可用的${provider}日 K` : `${provider}日 K 查詢失敗`;
   const badge = document.getElementById('status-badge-text');
   const source = document.getElementById('chart-data-source');
@@ -1611,6 +1647,9 @@ function getForecastUnavailableMessage() {
 }
 
 function getCandleSourceLabel(candle) {
+  if (candle.isTwseOpenApi && candle.source !== 'manual') {
+    return candle.isCurrent ? '證交所 OpenAPI 日 K（基準）' : '證交所 OpenAPI 日 K';
+  }
   const labels = {
     twse: '證交所歷史日 K',
     finmind: 'FinMind 歷史日 K',
@@ -1726,8 +1765,8 @@ function findRecordedClose(rows, today, code) {
   return latest;
 }
 
-function latestCloseForStock(today) {
-  const code = state.selectedStockCode;
+function latestCloseForStock(today, code = state.selectedStockCode) {
+  const isIndex = code === 'TAIEX';
   const history = state.liveCandlesMap[code] ?? [];
   const last = history.findLast(bar => bar.date.replaceAll('/', '-') <= today);
   let latest = null;
@@ -1739,10 +1778,10 @@ function latestCloseForStock(today) {
       price: last.close,
       change: delta.change,
       changePct: delta.changePct,
-      source: isMarketIndex() ? '證交所日 K' : 'FinMind 日 K'
+      source: isIndex ? '證交所日 K' : (last.isTwseOpenApi ? '證交所 OpenAPI' : 'FinMind 日 K')
     };
   }
-  const twseQuote = !isMarketIndex() ? state.twseLatestQuotes[code] : null;
+  const twseQuote = !isIndex ? state.twseLatestQuotes[code] : null;
   if (twseQuote && Number.isFinite(twseQuote.close) && twseQuote.close > 0) {
     const quoteDate = twseQuote.date && /^\d{4}-\d{2}-\d{2}$/.test(twseQuote.date) ? twseQuote.date : today;
     if (quoteDate <= today && (!latest || quoteDate > latest.date || (quoteDate === latest.date && latest.change === null))) {
@@ -1815,8 +1854,12 @@ async function loadPremarket(code) {
     if (!closed) request.status = 'error';
   }
   if (state.premarket === request) {
-    renderPremarketSummary();
-    renderSummaryBanner();
+    if (state.chartMode === 'FULL_CYCLE') {
+      rebuildAndRenderAll();
+    } else {
+      renderPremarketSummary();
+      renderSummaryBanner();
+    }
   }
 }
 
@@ -1905,7 +1948,7 @@ function renderSummaryBanner() {
         date: base.date.replaceAll('/', '-'),
         change: baseDelta.change,
         changePct: baseDelta.changePct ?? base.changePct,
-        source: '全週期示範'
+        source: base.isManuallyAdjusted ? '全週期示範 · 已手動校正' : '全週期示範（合成走勢）'
       };
     } else {
       latest = null;
@@ -2690,14 +2733,21 @@ function buildScreenshotPayload() {
         price: base.close,
         date: base.date.replaceAll('/', '-'),
         ...getCandleDelta(base),
-        source: '全週期示範'
+        source: base.isManuallyAdjusted ? '全週期示範 · 已手動校正' : '全週期示範（合成走勢）'
       }
-    : (latestCloseForStock(todayInTaipei()) || {
-        price: base.close,
-        date: base.date.replaceAll('/', '-'),
-        ...getCandleDelta(base),
-        source: getCandleSourceLabel(base)
-      });
+    : base.source === 'manual'
+      ? {
+          price: base.close,
+          date: base.date.replaceAll('/', '-'),
+          ...getCandleDelta(base),
+          source: '手動校正基準價'
+        }
+      : (latestCloseForStock(todayInTaipei()) || {
+          price: base.close,
+          date: base.date.replaceAll('/', '-'),
+          ...getCandleDelta(base),
+          source: getCandleSourceLabel(base)
+        });
 
   const deltaText = formatPriceDelta(latest.change, latest.changePct, { isIndex: isMarketIndex() });
   const summaryPoints = getGranvilleSummaryPoints().map(pt => {
@@ -2825,7 +2875,7 @@ window.addEventListener('DOMContentLoaded', () => {
       exportWatchlistFile('json');
     } else if (data.watchlistAction === 'reset') {
       resetWatchlistToDefault();
-      setWatchlistFeedback('已重設回預設觀察清單（data/tracked-stocks.json）。');
+      setWatchlistFeedback('已重設回預設觀察清單。');
       showToast('已重設回預設觀察清單！');
     } else if (data.watchlistAction === 'import-text') {
       const textarea = document.getElementById('watchlist-import-textarea');

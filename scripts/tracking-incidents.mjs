@@ -124,7 +124,7 @@ function github(route) {
 export function recordedReason(log) {
   const lines = log.split(/\r?\n/);
   for (const line of lines.reverse()) {
-    const match = line.match(/\d\d:\d\d:\d\d(?:\.\d+)?Z (?:行情工作失敗：(.{1,400})|(\d{4}-\d\d-\d\d: \d+ forecasts missing; job started at [^\n]{1,180}|缺漏標的：[\dA-Z、]+。|尚缺 \d+ 筆收盤價))$/);
+    const match = line.match(/\d\d:\d\d:\d\d(?:\.\d+)?Z (?:行情工作失敗：(.{1,400})|(\d{4}-\d\d-\d\d: \d+ forecasts missing; job started at [^\n]{1,180}|缺漏標的：[^。\r\n]+。|尚缺 \d+ 筆收盤價))$/);
     if (match) return (match[1] || match[2]).replace(/[<>[\]`]/g, '');
   }
   return '';

@@ -10,7 +10,7 @@ import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '
 import { MonthlyRecords } from './price-tracking-records.mjs';
 import { activeTrackedCodesForDate } from '../shared/tracked-stocks.js';
 import {
-  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTWSEPrices, previousTradingDate, shiftDate, taipeiClock, trackedStocksConfig, trackingLabel
+  datedTWSEPrices, finMindPrices, historicalTWSEClose, isTradingDate, latestTPExPrices, latestTWSEPrices, previousTradingDate, shiftDate, taipeiClock, trackedStocksConfig, trackingLabel, trackingMarket
 } from './price-tracking-market.mjs';
 
 import { validDate } from '../shared/trading-calendar.js';
@@ -77,8 +77,17 @@ async function officialCloses(date, targets, preferLatest, allowFinMind, persist
     });
   }
 
+  let tpexLatest = new Map();
+  const tpexTargets = stocks.filter(code => trackingMarket(code) === 'tpex');
+  if (tpexTargets.length) {
+    tpexLatest = await latestTPExPrices(date).catch((error) => {
+      sourceErrors.push(`- 櫃買中心最新行情 OpenAPI：${error.message}`);
+      return new Map();
+    });
+  }
+
   let daily = new Map();
-  const missing = stocks.filter(code => !latest.has(code));
+  const missing = stocks.filter(code => !latest.has(code) && !tpexLatest.has(code));
   if (missing.length) {
     try {
       daily = await datedTWSEPrices(date);
@@ -90,7 +99,7 @@ async function officialCloses(date, targets, preferLatest, allowFinMind, persist
   }
   const results = [];
   for (const stock of targets) {
-    let close = latest.get(stock) ?? daily.get(stock);
+    let close = latest.get(stock) ?? tpexLatest.get(stock) ?? daily.get(stock);
     let source = 'TWSE';
     if (stock === 'TAIEX') {
       const bars = await barsThrough(date, persist).catch(error => {

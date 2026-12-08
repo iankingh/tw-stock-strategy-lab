@@ -767,3 +767,107 @@ test('個人自選與 CSV 正式清單可並列，空白 CSV 回到 JSON', async
   await vm.runInContext('loadTrackedStocksConfig()', app.ctx);
   assert.deepEqual(Array.from(vm.runInContext('state.officialCodeSet', app.ctx)), ['3481', 'TAIEX']);
 });
+
+test('全週期示範基準價優先對齊最新實際收盤（含預設個股、每日紀錄與證交所快照），且仍支援手動校正', () => {
+  const { ctx } = workstation();
+  vm.runInContext(`
+    state.selectedStockCode = '2330';
+    state.liveCandlesMap['2330'] = [{ date: '2026/11/17', open: 1960, high: 1990, low: 1950, close: 1980, volume: 30000 }];
+  `, ctx);
+  const tsmcDemo = JSON.parse(vm.runInContext("JSON.stringify(generateDemoDataset('2330', 20, 2))", ctx));
+  assert.equal(tsmcDemo.find(b => b.isCurrent).close, 1980);
+
+  // 每日收盤紀錄比日 K 新時，全週期基準價同步對齊最新紀錄
+  vm.runInContext(`
+    state.selectedStockCode = '3481';
+    state.liveCandlesMap['3481'] = [{ date: '2026/11/16', open: 36, high: 37, low: 35.5, close: 36.3, volume: 20000 }];
+    state.premarket = { code: '3481', close: { date: '2026-11-17', price: 35.3, source: '每日收盤紀錄', change: -1, changePct: -2.75 } };
+  `, ctx);
+  const innoluxDemo = JSON.parse(vm.runInContext("JSON.stringify(generateDemoDataset('3481', 20, 2))", ctx));
+  assert.equal(innoluxDemo.find(b => b.isCurrent).close, 35.3);
+
+  // 尚無日 K 但有證交所快照時亦對齊真實價格
+  vm.runInContext(`
+    state.selectedStockCode = '2454';
+    state.twseLatestQuotes['2454'] = { code: '2454', name: '聯發科', date: '2026-11-17', close: 1450, change: 20 };
+  `, ctx);
+  const mtkDemo = JSON.parse(vm.runInContext("JSON.stringify(generateDemoDataset('2454', 20, 2))", ctx));
+  assert.equal(mtkDemo.find(b => b.isCurrent).close, 1450);
+
+  // 手動校正基準價時仍優先採用手動價
+  const manualDemo = JSON.parse(vm.runInContext("JSON.stringify(generateDemoDataset('2330', 20, 2, 2100))", ctx));
+  assert.equal(manualDemo.find(b => b.isCurrent).close, 2100);
+
+  // 未選中該股時仍依日期優先選最新收盤，且忽略超過 todayInTaipei() 的未來快照
+  vm.runInContext(`
+    state.selectedStockCode = 'TAIEX';
+    state.twseLatestQuotes['2330'] = { code: '2330', name: '台積電', date: '2026-12-30', close: 9999, change: 100 };
+  `, ctx);
+  const noFutureLeak = JSON.parse(vm.runInContext("JSON.stringify(generateDemoDataset('2330', 20, 2))", ctx));
+  assert.equal(noFutureLeak.find(b => b.isCurrent).close, 1980);
+});
+
+test('健檢修復：證交所單日備援正確標示來源與漲跌、全週期快照非同步重繪、異常月報切月競態防護與特殊代號防呆', async () => {
+  // 1. 證交所 OpenAPI 單日備援於圖表 HUD 與四維度副標皆一致顯示證交所 OpenAPI 與正確漲跌
+  const app = workstation({
+    fetch: async (url) => {
+      if (String(url).includes('STOCK_DAY_ALL')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ([
+            {
+              Date: '1151117', Code: '2399', Name: '映泰', TradeVolume: '12,345,000',
+              OpeningPrice: '28.50', HighestPrice: '29.80', LowestPrice: '28.10', ClosingPrice: '29.40', Change: '+1.2000'
+            }
+          ])
+        };
+      }
+      return { ok: false, status: 503 };
+    }
+  });
+  await vm.runInContext("state.selectedStockCode = '2399'; fetchRealTaiwanStockData('2399')", app.ctx);
+  assert.match(app.document.getElementById('status-badge-text').textContent, /證交所 OpenAPI/);
+  assert.match(app.document.getElementById('chart-top-hud').innerHTML, /證交所 OpenAPI 日 K（基準）/);
+  assert.match(app.document.getElementById('chart-top-hud').innerHTML, /\+1\.20 \(\+4\.26%\)/);
+  assert.match(app.document.getElementById('checklist-date-subtitle').textContent, /\+1\.20 \(\+4\.26%\)/);
+
+  // 2. 全週期模式下若證交所快照較晚到達，應自動重繪基準價
+  vm.runInContext("state.selectedStockCode = '2454'; state.chartMode = 'FULL_CYCLE'; state.twseLatestQuotes = {}; rebuildAndRenderAll();", app.ctx);
+  const beforeClose = vm.runInContext('state.chartData.find(b => b.isCurrent).close', app.ctx);
+  app.ctx.fetch = async (url) => String(url).includes('STOCK_DAY_ALL')
+    ? { ok: true, status: 200, json: async () => ([{ Date: '1151117', Code: '2454', Name: '聯發科', ClosingPrice: '1520', Change: '+30' }]) }
+    : { ok: false, status: 404 };
+  await vm.runInContext('loadTwseOpenApiSnapshot()', app.ctx);
+  const afterClose = vm.runInContext('state.chartData.find(b => b.isCurrent).close', app.ctx);
+  assert.notEqual(beforeClose, 1520);
+  assert.equal(afterClose, 1520);
+
+  // 3. 異常月報快速切月時，較慢回傳的舊月份不得覆蓋新月份，且跨年選單不跳漏 2026-12
+  let resolveDec;
+  const slowDec = new Promise(r => { resolveDec = r; });
+  const incApp = workstation({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.endsWith('2026-12.md')) return slowDec;
+      if (u.endsWith('2026-11.md')) {
+        return { ok: true, status: 200, text: async () => '| 交易日 | 工作 | 狀態 | 時間 | 詳情 |\n| --- | --- | --- | --- | --- |\n| 2026-11-26 | 盤前 | 資料已齊 | 07:00 | NOV |' };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    }
+  });
+  const pendingDec = vm.runInContext("loadIncidentsReport('2026-12')", incApp.ctx);
+  await vm.runInContext("loadIncidentsReport('2026-11')", incApp.ctx);
+  resolveDec({ ok: true, status: 200, text: async () => '| 交易日 | 工作 | 狀態 | 時間 | 詳情 |\n| --- | --- | --- | --- | --- |\n| 2026-12-01 | 盤前 | 遲到 | 08:00 | DEC |' });
+  await pendingDec;
+  assert.equal(vm.runInContext('state.incidents.month', incApp.ctx), '2026-11');
+  assert.match(incApp.document.getElementById('incidents-table-container').innerHTML, /NOV/);
+  assert.doesNotMatch(incApp.document.getElementById('incidents-table-container').innerHTML, /DEC/);
+  const months2027 = JSON.parse(vm.runInContext("JSON.stringify(getIncidentMonths('2027-06-01'))", incApp.ctx));
+  assert.ok(months2027.includes('2026-12'));
+
+  // 4. 特殊代號（如 2887Z1）加入觀察清單時不拋出未捕捉例外
+  vm.runInContext("state.dynamicStockDict['2887Z1'] = { name: '台新戊特', sector: '金融保險業', market: 'twse' };", app.ctx);
+  const addSpecial = JSON.parse(vm.runInContext("JSON.stringify(addWatchlistStock('台新戊特'))", app.ctx));
+  assert.equal(typeof addSpecial.ok, 'boolean');
+});

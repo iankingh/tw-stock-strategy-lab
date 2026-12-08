@@ -87,11 +87,11 @@ function classifySignalDirection(value) {
     return { bias: 'UNKNOWN', label: '尚無訊號' };
   }
   const v = value.trim().toLowerCase();
+  const tokens = v.split(/[\s/_|,-]+/).filter(Boolean);
+  const hasToken = /** @param {string[]} list */ (list) => tokens.some((t) => list.includes(t));
   if (
     v.includes('bull') ||
-    v === 'long' ||
-    v === 'buy' ||
-    v === 'up' ||
+    hasToken(['long', 'buy', 'up']) ||
     v.includes('positive') ||
     v.includes('看多') ||
     v.includes('偏多') ||
@@ -103,9 +103,7 @@ function classifySignalDirection(value) {
   }
   if (
     v.includes('bear') ||
-    v === 'short' ||
-    v === 'sell' ||
-    v === 'down' ||
+    hasToken(['short', 'sell', 'down']) ||
     v.includes('negative') ||
     v.includes('看空') ||
     v.includes('偏空') ||
@@ -117,11 +115,7 @@ function classifySignalDirection(value) {
   }
   if (
     v.includes('neutral') ||
-    v.includes('flat') ||
-    v.includes('hold') ||
-    v.includes('watch') ||
-    v.includes('wait') ||
-    v.includes('none') ||
+    hasToken(['flat', 'hold', 'watch', 'wait', 'none']) ||
     v.includes('中立') ||
     v.includes('觀望') ||
     v.includes('持平')
@@ -239,7 +233,7 @@ export function parseTrumpCodeReport(raw) {
     data.sentiment ??
     data.action ??
     data.prediction?.direction ??
-    data.market_impact?.direction ??
+    (typeof data.market_impact === 'string' ? data.market_impact : data.market_impact?.direction) ??
     null;
 
   let dirInfo = classifySignalDirection(rawDir);
@@ -267,8 +261,9 @@ export function parseTrumpCodeReport(raw) {
     typeof data.headline === 'string' ? data.headline : null,
     typeof data.overview === 'string' ? data.overview : null,
     typeof data.conclusion === 'string' ? data.conclusion : null,
+    typeof data.market_summary === 'string' ? data.market_summary : null,
     typeof data.market_outlook === 'string' ? data.market_outlook : null,
-    typeof data.analysis === 'string' ? data.analysis : null,
+    typeof data.analysis === 'string' ? data.analysis : (typeof data.analysis?.summary === 'string' ? data.analysis.summary : null),
     typeof data.title === 'string' ? data.title : null,
     Array.isArray(data.highlights) && typeof data.highlights[0] === 'string' ? data.highlights[0] : null,
     signalArray[0] && typeof signalArray[0] === 'object'
@@ -287,7 +282,12 @@ export function parseTrumpCodeReport(raw) {
     summaryText = `${summaryText.slice(0, 217)}…`;
   }
 
-  // 信心指標擷取
+  // 信心指標擷取（避免將 1–10 影響力分數誤判為百分比信心值）
+  const safeScoreAsConf =
+    (typeof data.score === 'number' && data.score >= 0 && data.score <= 1) ||
+    (typeof data.score === 'string' && data.score.includes('%'))
+      ? data.score
+      : null;
   const rawConf =
     data.confidence ??
     data.confidence_score ??
@@ -295,7 +295,7 @@ export function parseTrumpCodeReport(raw) {
     data.hit_rate ??
     data.accuracy ??
     data.probability ??
-    data.score ??
+    safeScoreAsConf ??
     data.prediction?.confidence ??
     (signalArray[0] && typeof signalArray[0] === 'object'
       ? (signalArray[0].confidence ?? signalArray[0].hit_rate ?? signalArray[0].probability)

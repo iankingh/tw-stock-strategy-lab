@@ -14,7 +14,7 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 | `TX-FINMIND` | FinMind `https://api.finmindtrade.com/api/v4/data` | 公開 GET，`dataset=TaiwanFuturesDaily`、`data_id=TX`、起日，無權杖。 | 顯示夜盤收盤資料暫缺，保留期交所即時行情連結。 |
 | 首頁載入字型 | Google Fonts `https://fonts.googleapis.com/css2` 與字型樣式指定的資源 | 樣式表傳送字型家族與字重，無 API 金鑰。 | 採用 CSS 指定的後備字型。 |
 
-這些請求由 [workstation.js](../../workstation.js) 與 [index.html](../../index.html) 發起。行情連結會另開第三方頁面。按「大盤盤中行情」開啟證交所 MIS 的 `/stock/index.jsp)，個股的「盤中行情」開啟 `/stock/fibest.jsp?stock={代號}`。「期交所盤後即時行情」開啟 `mis.taifex.com.tw` 的 `/futures/AfterHoursSession/EquityIndices/FuturesDomestic/`。「公開觀測站」開啟 `trumpcode.washinmura.jp/`。這些導覽未由工作站附加 API 憑證，目的頁的顯示由各供應方處理。
+這些請求由 [workstation.js](../../workstation.js) 與 [index.html](../../index.html) 發起。行情連結會另開第三方頁面。按「大盤盤中行情」開啟證交所 MIS 的 `/stock/index.jsp`，個股的「盤中行情」開啟 `/stock/fibest.jsp?stock={代號}`。「期交所盤後即時行情」開啟 `mis.taifex.com.tw` 的 `/futures/AfterHoursSession/EquityIndices/FuturesDomestic/`。「公開觀測站」開啟 `trumpcode.washinmura.jp/`；異常紀錄對話框亦提供 GitHub 原始目錄輔助連結。這些導覽未由工作站附加 API 憑證，目的頁的顯示由各供應方處理。
 
 ## 排程與維護腳本
 
@@ -24,7 +24,8 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 | --- | --- | --- | --- |
 | `price-tracking-market.mjs` 的 `loadCalendar` | 證交所 `www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule` | 西元年首日、JSON 格式。 | 當共用日曆未涵蓋且無有效回應時，回報無法確認交易日。 |
 | `finMindPrices` 預測歷史行情與收盤備援 | FinMind `api.finmindtrade.com/api/v4/data` | `TaiwanStockPrice`、代號、起訖日。 | 涉及的標的列入缺漏，已取得項目依排程規則保存。 |
-| `latestTWSEPrices` 個股收盤 | 證交所 `openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | 無查詢參數。 | 嘗試指定日報表。 |
+| `latestTWSEPrices` 上市個股收盤 | 證交所 `openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | 無查詢參數。 | 嘗試指定日報表。 |
+| `latestTPExPrices` 上櫃個股／債券 ETF 收盤 | 櫃買中心 `www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes` | 無查詢參數（僅針對判定為 `tpex` 市場之追蹤標的呼叫）。 | 嘗試證交所報表或於補抓時段改查 FinMind。 |
 | `datedTWSEPrices` 指定日收盤 | 證交所 `www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX` | 交易日、`ALLBUT0999`、JSON 格式。 | 需要時依序查個股月報與 FinMind。 |
 | `historicalTWSEClose` 個股月報 | 證交所 `www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY` | 日期、股票代號、JSON 格式。 | 嘗試 FinMind 的指定日收盤資料。 |
 | `taiex.mjs` 大盤歷史行情 | 證交所 `www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST` | 月初日期與 JSON 格式。 | 回報抓取錯誤，保留原封存檔。 |

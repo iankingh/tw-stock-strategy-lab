@@ -423,10 +423,18 @@ export function parseTrackedStocksConfig(input) {
   }
 
   const version = typeof obj.version === 'number' && Number.isFinite(obj.version) ? obj.version : 1;
+  /** @type {TrackedStockEntry[] | undefined} */
+  let retiredStocks;
+  if (Array.isArray(obj.retiredStocks)) {
+    retiredStocks = obj.retiredStocks
+      .map(item => normalizeStockEntry(/** @type {TrackedStockInput} */ (item)))
+      .filter(entry => entry.code !== 'TAIEX');
+  }
   return {
     version,
     taiex,
-    stocks: deduplicateStocks(parsedEntries)
+    stocks: deduplicateStocks(parsedEntries),
+    ...(retiredStocks ? { retiredStocks } : {})
   };
 }
 
@@ -517,18 +525,20 @@ export function activeTrackedCodesForDate(configOrEntries, dateStr, taiexStartDa
   const normalizedDate = String(dateStr ?? '').trim().replaceAll('/', '-');
   if (!validDate(normalizedDate)) return [];
 
-  /** @type {ReadonlyArray<TrackedStockInput>} */
-  let rawStocks;
+  /** @type {TrackedStockEntry[]} */
+  let normalizedStocks;
   /** @type {TaiexTrackingConfig | null} */
   let taiexConfig = null;
 
   if (Array.isArray(configOrEntries)) {
-    rawStocks = configOrEntries;
+    normalizedStocks = configOrEntries.map(item => normalizeStockEntry(item));
   } else {
     const cfg = /** @type {TrackedStocksConfig | null | undefined} */ (configOrEntries);
-    const stocks = cfg?.stocks ?? [];
-    const retired = cfg?.retiredStocks?.filter(entry => entry.endDate && normalizedDate <= entry.endDate) ?? [];
-    rawStocks = retired.length ? [...retired, ...stocks].sort((a, b) => a.code.localeCompare(b.code)) : stocks;
+    const stocks = (cfg?.stocks ?? []).map(item => normalizeStockEntry(item));
+    const retired = (cfg?.retiredStocks ?? [])
+      .map(item => normalizeStockEntry(item))
+      .filter(entry => Boolean(entry.endDate) && normalizedDate <= /** @type {string} */ (entry.endDate));
+    normalizedStocks = retired.length ? [...retired, ...stocks].sort((a, b) => a.code.localeCompare(b.code)) : stocks;
     taiexConfig = cfg?.taiex ?? null;
   }
 
@@ -542,8 +552,7 @@ export function activeTrackedCodesForDate(configOrEntries, dateStr, taiexStartDa
   /** @type {Set<string>} */
   const seen = new Set();
 
-  for (const raw of rawStocks) {
-    const entry = normalizeStockEntry(raw);
+  for (const entry of normalizedStocks) {
     if (entry.code === 'TAIEX') continue;
     if (entry.enabled === false) continue;
     if (entry.startDate && normalizedDate < entry.startDate) continue;
@@ -573,7 +582,8 @@ export function resolveTrackingConfig(jsonText, csvText) {
     return {
       version: baseConfig.version,
       taiex: csvHasExplicitTaiex ? csvConfig.taiex : baseConfig.taiex,
-      stocks: csvConfig.stocks
+      stocks: csvConfig.stocks,
+      ...(baseConfig.retiredStocks ? { retiredStocks: baseConfig.retiredStocks } : {})
     };
   }
   return baseConfig;

@@ -257,18 +257,22 @@ test('summarizeGranvillePoints 永遠依序回傳 B1–B4, S1–S4 八點全列�
   assert.equal(b2?.barIndex, 22);
   assert.equal(b2?.price, 102);
 
-  // B3：歷史未出現，應取預測區最近一個情境點（index 24 而非 25）
+  // B3：歷史未出現，應取預測區最近一個情境點（index 24 而非 25），且漲跌相對於基準日收盤（103）
   const b3 = summary.find((p) => p.rule === 'B3');
   assert.equal(b3?.status, 'scenario');
   assert.equal(b3?.statusLabel, '情境推算');
   assert.equal(b3?.barIndex, 24);
   assert.equal(b3?.price, 101.2);
   assert.equal(b3?.date, '2026/09/08');
+  assert.equal(b3?.change, -1.8);
+  assert.equal(b3?.changePct, -1.75);
 
-  // S4：預測情境推算
+  // S4：預測情境推算（108.5 相對基準日收盤 103 為 +5.50 / +5.34%）
   const s4 = summary.find((p) => p.rule === 'S4');
   assert.equal(s4?.status, 'scenario');
   assert.equal(s4?.barIndex, 26);
+  assert.equal(s4?.change, 5.5);
+  assert.equal(s4?.changePct, 5.34);
 
   // B4, S1, S2, S3：未出現於歷史與預測區，應回傳基準參考價與基準日期
   for (const ruleId of ['B4', 'S1', 'S2', 'S3']) {
@@ -482,6 +486,27 @@ test('EXTERNAL_SIGNAL_LINKS 提供純淨直連網址，parseTrumpCodeReport 容�
   assert.equal(variantReport.bias, 'BEAR');
   assert.equal(variantReport.direction, '偏空');
   assert.equal(variantReport.confidence, 74);
+
+  // 複合方向詞彙（STRONG_BUY / SHORT_SELL）、字串 market_impact 與非百分比 score 防誤判
+  const compoundBuy = parseTrumpCodeReport({
+    date: '2026-12-07',
+    action: 'STRONG_BUY',
+    score: 8,
+    analysis: { summary: '科技股關稅利空出盡' }
+  });
+  assert.equal(compoundBuy.available, true);
+  assert.equal(compoundBuy.bias, 'BULL');
+  assert.equal(compoundBuy.direction, '偏多');
+  assert.equal(compoundBuy.confidence, null, '1-10 的 score 不應被誤判為百分比信心值');
+  assert.match(compoundBuy.summary, /科技股關稅利空出盡/);
+
+  const compoundSell = parseTrumpCodeReport({
+    date: '2026-12-07',
+    market_impact: 'SHORT_SELL',
+    market_summary: '短線波動放大'
+  });
+  assert.equal(compoundSell.bias, 'BEAR');
+  assert.equal(compoundSell.direction, '偏空');
 });
 
 test('parseTxNightSummary 支援期交所 DailyMarketReportFut（過濾 "-" 與價差單）與 FinMind TaiwanFuturesDaily 並標註交易日', () => {
@@ -641,4 +666,36 @@ test('相容前端 workstation buildScreenshotPayload 欄位結構（closePrice�
   assert.ok(texts.includes('9999'), '圖卡標題應單獨顯示代號 9999');
   assert.equal(unknownRes.filename, '9999_葛蘭碧策略圖卡_2026-11-17.png');
   assert.equal(unknownDownloadName, '9999_葛蘭碧策略圖卡_2026-11-17.png');
+
+  // 手機窄寬度 SVG（340x353）：高度上限受控不爆表，且缺代號不誤判為 TAIEX
+  let mobileCanvas = null;
+  /** @type {Array<{text: string, maxWidth: number|undefined}>} */
+  const mobileTextCalls = [];
+  const mockMobileDoc = {
+    createElement() {
+      mobileCanvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            scale() {}, fillRect() {}, strokeRect() {}, beginPath() {}, roundRect() {}, fill() {}, stroke() {}, drawImage() {},
+            fillText(t, _x, _y, maxWidth) { mobileTextCalls.push({ text: String(t), maxWidth }); }
+          };
+        },
+        toBlob(cb) { cb(new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })); }
+      };
+      return mobileCanvas;
+    }
+  };
+  await renderStrategyCardToBlob({
+    svgString: '<svg viewBox="0 0 340 353"></svg>',
+    closePrice: 42.5,
+    closeDate: '2026-12-07',
+    capturedAt: '2026-12-07 20:00:00',
+    document: mockMobileDoc,
+    Image: null
+  });
+  assert.ok(mobileCanvas.height <= (108 + 600 + 228 + 30 + 24) * 2, '手機窄版 SVG 不應將畫布高度過度拉長');
+  assert.equal(mobileTextCalls.some((c) => c.text.includes('TAIEX')), false, '未指定代號且非大盤時不可誤標為 TAIEX');
+  assert.ok(mobileTextCalls.some((c) => c.text.startsWith('日期：') && typeof c.maxWidth === 'number'), '八大買賣點日期欄位應具 maxWidth 防文字重疊');
 });

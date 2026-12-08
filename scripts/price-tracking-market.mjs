@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import retiredStocks from '../data/retired-tracked-stocks.json' with { type: 'json' };
 import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
-import { resolveTrackingConfig } from '../shared/tracked-stocks.js';
+import { activeTrackedCodesForDate, resolveTrackingConfig } from '../shared/tracked-stocks.js';
 
 const trackedJsonUrl = new URL('../data/tracked-stocks.json', import.meta.url);
 const trackedCsvUrl = new URL('../data/tracked-stocks.csv', import.meta.url);
@@ -26,8 +26,14 @@ export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFi
 
 export const trackedStocksConfig = { ...await loadTrackedStocksConfig(), retiredStocks };
 export const trackedStocks = trackedStocksConfig.stocks;
+// 相容 research/ 封存六檔歷史回測腳本（2026-11-26 初始六檔基準清單）
+export const symbols = activeTrackedCodesForDate(trackedStocksConfig, '2026-11-26', null);
 
 const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
+
+export function trackingMarket(code) {
+  return resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames }).market || '';
+}
 
 export function trackingName(code) {
   const { name } = resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames });
@@ -160,6 +166,17 @@ async function loadTWSEMonth(stock, date) {
     const tradeDate = rocToISO(row[dateIndex]);
     const close = price(row[closeIndex]);
     if (tradeDate && close !== null) quotes.set(tradeDate, close);
+  }
+  return quotes;
+}
+
+export async function latestTPExPrices(date) {
+  const data = await getJSON('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');
+  if (!Array.isArray(data)) throw new Error('TPEx OpenAPI did not return a list of stock quotes');
+  const quotes = new Map();
+  for (const row of data) {
+    const close = price(row.Close);
+    if (rocToISO(row.Date) === date && close !== null) quotes.set(String(row.SecuritiesCompanyCode).trim(), close);
   }
   return quotes;
 }

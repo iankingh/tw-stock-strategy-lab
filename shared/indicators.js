@@ -461,7 +461,7 @@ function computeReferenceRulePrice(ruleId, ma, bbUpper, bbLower) {
     case 'B3':
       return round2(ma * 0.992);
     case 'B4':
-      return round2(Math.min(ma * 0.955, bbLower ?? ma * 0.955));
+      return round2(Math.max(0.01, Math.min(ma * 0.955, bbLower ?? ma * 0.955)));
     case 'S1':
       return round2(ma * 0.995);
     case 'S2':
@@ -598,6 +598,8 @@ export function summarizeGranvillePoints(bars, currentBarIndex, maPeriod = 20, b
 
     if (nearestScenario) {
       const b = nearestScenario.bar;
+      // 預測情境點之漲跌與基準日收盤相比，與右側未來情境卡片口徑一致
+      const vsBase = computePriceDelta(b.close, baseBar.close);
       return {
         rule: ruleId,
         id: ruleId,
@@ -611,8 +613,8 @@ export function summarizeGranvillePoints(bars, currentBarIndex, maPeriod = 20, b
         date: b.date,
         dateWithDay: b.dateWithDay || getDateWithWeekday(b.date),
         barIndex: nearestScenario.idx,
-        change: typeof b.change === 'number' && Number.isFinite(b.change) ? b.change : null,
-        changePct: typeof b.changePct === 'number' && Number.isFinite(b.changePct) ? b.changePct : null
+        change: vsBase.change ?? (typeof b.change === 'number' && Number.isFinite(b.change) ? b.change : null),
+        changePct: vsBase.changePct ?? (typeof b.changePct === 'number' && Number.isFinite(b.changePct) ? b.changePct : null)
       };
     }
 
