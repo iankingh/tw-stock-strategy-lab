@@ -554,6 +554,18 @@ test('parseTxNightSummary 支援期交所 DailyMarketReportFut（過濾 "-" 與�
   assert.equal(emptySummary.close, null);
 });
 
+test('Trump Code 日報保留完整中文摘要，模型方向與偵測訊號數分開讀取', () => {
+  const summary = '測試日報摘要。'.repeat(40);
+  const report = parseTrumpCodeReport({
+    date: '2026-12-16', direction_summary: { LONG: 1, SHORT: 0, consensus: 'BULLISH' },
+    signals_detected: [], models_triggered: 1, summary: { zh: summary, en: 'English' }
+  });
+  assert.equal(report.direction, '偏多');
+  assert.equal(report.signalCount, 0);
+  assert.equal(report.summary, summary);
+  assert.equal(parseTrumpCodeReport({ signals_detected: ['a', 'b'] }).signalCount, 2);
+});
+
 test('EXTERNAL_SIGNAL_LINKS 與 external-signals 模組已徹底移除 baniniTracker 與反指標匯出', () => {
   assert.equal('baniniTracker' in EXTERNAL_SIGNAL_LINKS, false);
   assert.equal('evaluateContrarian8zz' in externalSignals, false);

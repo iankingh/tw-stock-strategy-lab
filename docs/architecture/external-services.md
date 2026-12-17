@@ -14,6 +14,8 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 | `TX-FINMIND` | FinMind `https://api.finmindtrade.com/api/v4/data` | 公開 GET，`dataset=TaiwanFuturesDaily`、`data_id=TX`、起日，無權杖。 | 顯示夜盤收盤資料暫缺，保留期交所即時行情連結。 |
 | 首頁載入字型 | Google Fonts `https://fonts.googleapis.com/css2` 與字型樣式指定的資源 | 樣式表傳送字型家族與字重，無 API 金鑰。 | 採用 CSS 指定的後備字型。 |
 
+外部訊號面板在手機預設收合。載入時沿用既有請求，展開後可檢視來源提供的摘要。收盤核對只讀同源的每月 CSV。全螢幕使用瀏覽器功能或站內對話框，匯入預覽及清單操作均在本機完成。
+
 這些請求由 [workstation.js](../../workstation.js) 與 [index.html](../../index.html) 發起。行情連結會另開第三方頁面。按「大盤盤中行情」開啟證交所 MIS 的 `/stock/index.jsp`，個股的「盤中行情」開啟 `/stock/fibest.jsp?stock={代號}`。「期交所盤後即時行情」開啟 `mis.taifex.com.tw` 的 `/futures/AfterHoursSession/EquityIndices/FuturesDomestic/`。「公開觀測站」開啟 `trumpcode.washinmura.jp/`；異常紀錄對話框亦提供 GitHub 原始目錄輔助連結。這些導覽未由工作站附加 API 憑證，目的頁的顯示由各供應方處理。
 
 ## 排程與維護腳本
@@ -35,7 +37,7 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 | 同步上櫃公司資料 | 櫃買中心 `www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O` | 無查詢參數。 | 使用其他成功來源與既有／內建資料。 |
 | `tracking-incidents.mjs` 查執行清單 | GitHub REST `GET /repos/{repo}/actions/workflows/{workflow}/runs` | 儲存庫、工作流程、分支、時間區間與分頁參數，使用 Actions 提供的 `GH_TOKEN`。 | 工作失敗，供後續依稽核進度回查。 |
 | 同腳本查重跑前的嘗試 | GitHub REST `GET /repos/{repo}/actions/runs/{id}/attempts/{attempt}` | 儲存庫、run ID、嘗試次數，使用 `GH_TOKEN`。 | 工作失敗，供後續回查。 |
-| 同腳本查失敗步驟 | GitHub REST `GET /repos/{repo}/actions/runs/{id}/attempts/{attempt}/jobs` | 儲存庫、run ID、嘗試次數與分頁參數，使用 `GH_TOKEN`。 | 工作失敗，供後續回查。 |
+| 同腳本查失敗步驟與待命取消 | GitHub REST `GET /repos/{repo}/actions/runs/{id}/attempts/{attempt}/jobs` | 儲存庫、run ID、嘗試次數與分頁參數，使用 `GH_TOKEN`。依工作與步驟結果核對是否只有 `standby` 取消。 | 查詢失敗時由後續稽核回查。無法辨識取消工作時保留原始狀態。 |
 | 同腳本查失敗日誌 | GitHub CLI `gh run view --log-failed` | 儲存庫、run ID 與嘗試次數，使用 `GH_TOKEN`。 | 日誌未就緒或過期時，仍用 jobs API 紀錄失敗步驟。 |
 
 股名同步至少須取得一項有效的上市來源。兩項上市來源都缺資料時，腳本會報錯，可依維運手冊使用離線模式。

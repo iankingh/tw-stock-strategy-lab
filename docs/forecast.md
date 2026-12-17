@@ -2,6 +2,10 @@
 
 首頁預設追蹤台灣加權指數（`TAIEX`）與三檔個股（`2330` 台積電、`3231` 緯創、`3481` 群創），預設清單集中維護於 [data/tracked-stocks.json](../data/tracked-stocks.json)（透過 [shared/tracked-stocks.js](../shared/tracked-stocks.js) 與 [shared/stock-dict.js](../shared/stock-dict.js) 共用解析及台股中文名稱對照，亦支援於網頁端自訂觀察清單與匯入／匯出 CSV、JSON），直接呈現日 K、均線、44 日葛蘭碧情境走勢、四維度技術訊號與「葛蘭碧八大法則 × 三大濾網」速查表。頂部「盤前預測」讀取已發布的每月 CSV，顯示當日準時記錄的預估收盤、方向與台灣時間。
 
+## 網頁收盤核對
+
+台灣當日有準時發布的預測時，以同一列的實際收盤核對。絕對誤差為預估與實際收盤的差額絕對值，百分比為絕對誤差除以實際收盤再乘以 100，顯示至小數點後兩位。實際方向由實際收盤與昨收比較得出，分為漲、跌、平三種結果，與發布方向相同即為命中。尚無有效收盤時顯示「待收盤核對」，舊紀錄缺少昨收或預測方向時不計方向命中。
+
 ## 正式模型（`workstation-ma20-v2`）
 
 盤前排程與網頁 44 日圖表共用 [shared/forecast-model.js](../shared/forecast-model.js)（`forecastClosePath`），只使用截至前一交易日收盤的最近 20 個交易日（`maPeriod = 20`）收盤價，確保網頁與排程推算完全一致。

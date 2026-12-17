@@ -32,4 +32,8 @@
 | `/` 首頁 | 切換稽核視窗的「查詢月份」 | `INCIDENTS-MD` | `GET ./data/tracking-incidents/{YYYY-MM}.md` | `loadIncidentsReport` |
 | `/` 首頁 | 切換稽核視窗的「查詢月份」 | `INCIDENTS-CHECK` | `GET ./data/tracking-incidents/last-check.json` | `loadIncidentsReport` |
 
+收盤核對由 `renderPremarketResult` 使用當日 `PREMARKET-CSV` 的同一列資料。匯入預覽、合併、取代、切換圖表全螢幕及展開外部摘要均使用已載入的資料或使用者選取的檔案，無額外請求。
+
+`INCIDENTS-MD` 沿用五欄月報。手機以卡片顯示各欄，桌面保留表格。網頁依狀態欄將「待命取消」與延遲事件標為黃色，資料已齊標為綠色，失敗及缺漏標為紅色。詳情欄保留執行連結。
+
 `PREMARKET-CSV` 會先讀當月收盤紀錄，有需要時再以相同路徑讀上月檔案。「我的觀察清單」的新增、改名、排序、刪除、重設與匯入匯出均在瀏覽器內處理。盤中行情與外部參考連結會開啟供應方頁面，詳見[外部服務](external-services.md)。

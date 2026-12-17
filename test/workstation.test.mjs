@@ -13,6 +13,7 @@ import {
   summarizeGranvillePoints,
   GRANVILLE_RULE_ORDER
 } from '../shared/indicators.js';
+import { direction, isDirection } from '../shared/daily-model.js';
 import { findPremarketRecord } from '../shared/premarket.js';
 import { parseCSVToJSON } from '../shared/data-parser.js';
 import {
@@ -96,7 +97,7 @@ function workstation(options = {}) {
     scoreGranvilleRule,
     summarizeGranvillePoints,
     GRANVILLE_RULE_ORDER,
-    findPremarketRecord,
+    direction, isDirection, findPremarketRecord,
     parseCSVToJSON,
     activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
     normalizeStockEntry,
@@ -422,9 +423,11 @@ test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON �
   assert.ok(exportedList.every(item => Object.keys(item).join(',') === 'code,name'));
   assert.deepEqual(exportedList.find(item => item.code === '2454'), { code: '2454', name: '聯發科IC龍頭' });
 
-  const imported = JSON.parse(vm.runInContext("JSON.stringify(importWatchlistFromText('股票代號,中文名稱\\n0050,元大台灣50\\n2308,台達電'))", app.ctx));
+  const imported = JSON.parse(vm.runInContext("JSON.stringify(parseWatchlistImport('股票代號,中文名稱\\n0050,元大台灣50\\n2308,台達電'))", app.ctx));
   assert.equal(imported.ok, true);
-  assert.equal(imported.count, 2);
+  assert.equal(imported.entries.length, 2);
+  app.ctx.entries = imported.entries;
+  assert.equal(vm.runInContext("applyWatchlistImport(entries, 'replace')", app.ctx), 2);
   assert.deepEqual(Array.from(vm.runInContext('state.watchlist.map(s => s.code)', app.ctx)), ['0050', '2308']);
 
   // 大盤仍永遠位於導覽列首顆按鈕
@@ -576,6 +579,10 @@ test('群創買賣點價格在桌面及手機沿收盤刻度排序', () => {
       vm.runInContext(`focusBarIndex(${index})`, app.ctx);
       const crosshair = svg.innerHTML.match(/<line [^>]*y1="([^"]+)"[^>]*stroke-dasharray="3,3"/g).at(-1);
       assert.equal(marker.closeY, Number(crosshair.match(/y1="([^"]+)"/)[1]));
+      const ticks = [...svg.innerHTML.matchAll(/<text x="([^"]+)" y="([^"]+)" fill="#94a3b8"[^>]*>\d+\.\d+<\/text>/g)]
+        .filter(([, x]) => Number(x) === width - 60);
+      assert.ok(ticks.length > 0);
+      assert.ok(ticks.every(([, , y]) => Math.abs(Number(y) - 4 - marker.closeY) >= 18));
       assert.equal(marker.labelY, marker.closeY + 4);
       assert.deepEqual(readMarkers(), markers);
     }
@@ -681,6 +688,9 @@ test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核�
     '| 交易日或執行日 | 工作 | 狀態 | 證據時間 | 詳情 |',
     '| --- | --- | --- | --- | --- |',
     '| 2026-11-26 | 收盤資料 | 同日較晚 | 2026-11-26 18:00:00 | 稽核 |',
+    '| 2026-11-26 | 備援 | 待命取消 | 2026-11-26 15:23:00 | standby [第 1 次執行](https://github.com/iankingh/tw-stock-strategy-lab/actions/runs/456/attempts/1) |',
+    '| 2026-11-26 | 盤前預測 | 期限內缺資料 | 2026-11-26 09:01:00 | 缺單日預測 |',
+    '| 2026-11-26 | 備援 | failure | 2026-11-26 08:41:00 | 取得價格失敗 |',
     '| 2026-11-26 | 07:00 盤前預測 | 延遲建立 | 2026-11-26 12:38:08 | [查看工作](https://github.com/iankingh/tw-stock-strategy-lab/actions/runs/123) | <!-- 2026-11-26/slot-07:00-late -->',
     '| 2026-11-26 | 盤前預測 | 資料已齊 | 2026-11-26 07:19:25 | 依每月 CSV 的實際取得時間核對。 | <!-- 2026-11-26/forecast-complete -->',
     '| 2026-11-27 | 收盤資料 | 最新交易日 | 2026-11-27 18:00:00 | 稽核 |'
@@ -700,7 +710,11 @@ test('站內排程異常紀錄對話框可解析 Markdown 月報與最近稽核�
   assert.match(app.document.getElementById('incidents-last-check').textContent, /2026-12-01/);
   const tableHtml = app.document.getElementById('incidents-table-container').innerHTML;
   assert.deepEqual(Array.from(vm.runInContext('state.incidents.rows.map(row => row[2])', app.ctx)),
-    ['最新交易日', '同日較晚', '延遲建立', '資料已齊']);
+    ['最新交易日', '同日較晚', '待命取消', '延遲建立', '期限內缺資料', 'failure', '資料已齊']);
+  assert.match(tableHtml, /text-amber-300[^>]*>待命取消<\/span>/);
+  assert.match(tableHtml, /text-rose-300[^>]*>期限內缺資料<\/span>/);
+  assert.match(tableHtml, /text-rose-300[^>]*>failure<\/span>/);
+  assert.ok(tableHtml.includes('href="https://github.com/iankingh/tw-stock-strategy-lab/actions/runs/456/attempts/1"'));
   assert.match(tableHtml, /07:00 盤前預測/);
   assert.match(tableHtml, /延遲建立/);
   assert.doesNotMatch(tableHtml, /slot-07:00-late/);
@@ -905,4 +919,253 @@ test('健檢修復：證交所單日備援正確標示來源與漲跌、全週�
   vm.runInContext("state.dynamicStockDict['2887Z1'] = { name: '台新戊特', sector: '金融保險業', market: 'twse' };", app.ctx);
   const addSpecial = JSON.parse(vm.runInContext("JSON.stringify(addWatchlistStock('台新戊特'))", app.ctx));
   assert.equal(typeof addSpecial.ok, 'boolean');
+});
+
+test('正式預測只與當天同一檔的實際收盤核對，漲跌平與誤差分母一致', async () => {
+  const header = '交易日,股票代號,預測收盤價,預測時間,實際收盤價,策略版本,昨收,預測方向';
+  let csv;
+  const { ctx, document } = workstation({ fetch: async () => ({ ok: true, text: async () => csv }) });
+  const el = id => document.getElementById('result-' + id);
+  for (const [actual, forecast, trend, outcome] of [
+    [110, '漲', '漲', '方向命中'],
+    [90, '漲', '跌', '方向未命中'],
+    [90, '跌', '跌', '方向命中'],
+    [100, '平', '平', '方向命中']
+  ]) {
+    csv = header + '\n2026-11-17,2330,105,2026-11-17 07:00:00,' + actual + ',workstation-ma20-v2,100,' + forecast;
+    await vm.runInContext("state.selectedStockCode='2330'; loadPremarket('2330')", ctx);
+    assert.equal(el('direction').textContent, trend);
+    assert.equal(el('hit').textContent, outcome);
+    assert.equal(el('actual').textContent, '$' + actual + '.00');
+    if (actual === 110) assert.equal(el('error').textContent, '$5.00（4.55%）');
+  }
+  csv = header + '\n2026-11-17,2330,105,2026-11-17 07:00:00,101,,,';
+  await vm.runInContext("loadPremarket('2330')", ctx);
+  assert.equal(el('hit').textContent, '方向待核對');
+  csv = header + '\n2026-11-17,TAIEX,40123,2026-11-17 07:01:00,40000,workstation-ma20-v2,40100,跌';
+  await vm.runInContext("state.selectedStockCode='TAIEX'; loadPremarket('TAIEX')", ctx);
+  assert.equal(el('error').textContent, '123.00 點（0.31%）');
+  assert.equal(el('hit').textContent, '方向命中');
+});
+
+test('跨月只用上月收盤補摘要，其他標的與校正價格均不能代替正式收盤', async () => {
+  const header = '交易日,股票代號,預測收盤價,預測時間,實際收盤價,策略版本,昨收,預測方向\n';
+  const current = header + '2026-12-01,2330,105,2026-12-01 07:00:00,,workstation-ma20-v2,100,漲\n' +
+    '2026-12-01,3481,34,2026-12-01 07:00:00,35,workstation-ma20-v2,33,漲';
+  const prev = header + '2026-11-30,2330,100,2026-11-30 07:00:00,100,workstation-ma20-v2,98,漲';
+  const { ctx, document } = workstation({ fetch: async url => ({ ok: true, text: async () => url.includes('2026-12') ? current : prev }) });
+  await vm.runInContext("todayInTaipei=()=> '2026-12-01'; state.selectedStockCode='2330'; state.manualPrices.RECENT_FORECAST['2330']=200; loadPremarket('2330')", ctx);
+  assert.equal(vm.runInContext('state.premarket.close.date', ctx), '2026-11-30');
+  assert.equal(document.getElementById('result-pending').hidden, false);
+  assert.equal(document.getElementById('result-details').hidden, true);
+  await vm.runInContext("state.selectedStockCode='9999'; loadPremarket('9999')", ctx);
+  assert.equal(document.getElementById('premarket-result').hidden, true);
+});
+
+test('預覽及無效輸入不寫入清單，預設合併保留自訂名稱與排序', () => {
+  const storage = createMemoryStorage();
+  const { ctx } = workstation({ localStorage: storage });
+  vm.runInContext("addWatchlistStock('0050','長期觀察'); moveWatchlistStock('0050', -1)", ctx);
+  const before = storage.dump();
+  const codes = () => Array.from(vm.runInContext('state.watchlist.map(s=>s.code)', ctx));
+  const old = codes();
+  ctx.text = 'code,name\n0050,別名\n2454,聯發科\n2454,聯發科';
+  assert.equal(vm.runInContext("parseWatchlistImport('[]').ok", ctx), false);
+  assert.equal(vm.runInContext('const preview = parseWatchlistImport(text); preview.entries.length', ctx), 2);
+  assert.deepEqual(storage.dump(), before);
+  vm.runInContext('applyWatchlistImport(preview.entries)', ctx);
+  assert.deepEqual(codes(), [...old, '2454']);
+  assert.equal(vm.runInContext("getStockMeta('0050').name", ctx), '長期觀察');
+});
+
+test('窄圖最多四個買賣標籤，保留其他可選點並優先顯示鎖定日', () => {
+  const app = workstation();
+  const svg = app.document.getElementById('main-strategy-svg');
+  svg.clientWidth = 390;
+  app.ctx.bars = app.chart(Array.from({length: 10}, (_, i) => 10 + i * 10), 20);
+  vm.runInContext("state.chartData=bars; state.currentBarIndex=9; bars.forEach(b=>b.rule='B2'); renderMainChartSVG()", app.ctx);
+  assert.equal(svg.innerHTML.match(/data-bar-index=/g).length, 10);
+  assert.equal(svg.innerHTML.match(/<g data-bar-index=/g).length, 4);
+  vm.runInContext('focusBarIndex(0)', app.ctx);
+  assert.match(svg.innerHTML, /<g data-bar-index="0"/);
+  assert.match(svg.innerHTML, /<g data-bar-index="9"/);
+});
+
+test('前端修補：競態 return、Toast Popover 與防提前消失、字典 TTL 分離、不汙染自訂名稱與背景保護', async () => {
+  // 1. HTML 結構：單一 h1、字型 preconnect/stylesheet（無 @import）、Toast popover 屬性
+  assert.equal((html.match(/<h1\b/g) || []).length, 1);
+  assert.doesNotMatch(html, /@import\s+url\(/);
+  assert.match(html, /rel="preconnect"\s+href="https:\/\/fonts\.googleapis\.com"/);
+  assert.match(html, /id="toast-notification"[^>]*popover="manual"/);
+  assert.match(html, /id="toast-notification"[^>]*role="status"/);
+  assert.match(html, /id="toast-notification"[^>]*aria-live="polite"/);
+
+  // 2. fetchRealTaiwanStockData 競態條件：tryApplyTwseFallback 發現過期請求時不得觸發外層 rebuildAndRenderAll
+  let settleTwse;
+  let notifyTwseRequested;
+  const twseRequested = new Promise(resolve => { notifyTwseRequested = resolve; });
+  const raceApp = workstation({
+    fetch: async url => {
+      const target = String(url);
+      if (target.includes('STOCK_DAY_ALL')) {
+        return new Promise(resolve => {
+          settleTwse = () => resolve({ ok: true, status: 200, json: async () => [] });
+          notifyTwseRequested();
+        });
+      }
+      return { ok: false, status: 503 };
+    }
+  });
+  let renderCount = 0;
+  raceApp.ctx.countRender = () => { renderCount++; };
+  vm.runInContext('const origRebuild = rebuildAndRenderAll; rebuildAndRenderAll = () => { countRender(); origRebuild(); };', raceApp.ctx);
+  const stalePromise = vm.runInContext("state.selectedStockCode = '2330'; fetchRealTaiwanStockData('2330')", raceApp.ctx);
+  await twseRequested;
+  // 模擬使用者快速切換至其他標的（quoteRequest 遞增）並已 hover 某根 K 線
+  vm.runInContext('state.quoteRequest++; state.hoveredIndex = 7;', raceApp.ctx);
+  const beforeResolveCount = renderCount;
+  settleTwse();
+  await stalePromise;
+  assert.equal(renderCount, beforeResolveCount);
+  assert.equal(vm.runInContext('state.hoveredIndex', raceApp.ctx), 7);
+
+  // 3. showToast：Popover API 與連續觸發 clearTimeout 防提前消失
+  const timers = new Map();
+  let nextTimerId = 1;
+  let clearedTimers = [];
+  const toastApp = workstation();
+  toastApp.ctx.setTimeout = (fn) => {
+    const id = nextTimerId++;
+    timers.set(id, fn);
+    return id;
+  };
+  toastApp.ctx.clearTimeout = (id) => {
+    clearedTimers.push(id);
+    timers.delete(id);
+  };
+  const toastEl = toastApp.document.getElementById('toast-notification');
+  let popoverShown = 0;
+  let popoverHidden = 0;
+  toastEl.showPopover = () => { popoverShown++; };
+  toastEl.hidePopover = () => { popoverHidden++; };
+  vm.runInContext("showToast('第一次'); showToast('第二次');", toastApp.ctx);
+  assert.equal(popoverShown, 2);
+  assert.deepEqual(clearedTimers, [1]);
+  assert.equal(timers.size, 1);
+  timers.get(2)();
+  assert.equal(popoverHidden, 1);
+
+  // 4. renderWatchlistModal：對話框關閉或焦點在清單內時跳過背景覆寫
+  const wlApp = workstation();
+  const modalEl = wlApp.document.getElementById('watchlist-modal');
+  const listEl = wlApp.document.getElementById('watchlist-items-list');
+  modalEl.hidden = true;
+  listEl.innerHTML = 'KEEP_CLOSED';
+  vm.runInContext('renderWatchlistModal()', wlApp.ctx);
+  assert.equal(listEl.innerHTML, 'KEEP_CLOSED');
+
+  modalEl.hidden = false;
+  modalEl.open = true;
+  const focusedInput = { tagName: 'INPUT' };
+  wlApp.document.activeElement = focusedInput;
+  listEl.contains = el => el === focusedInput;
+  listEl.innerHTML = 'KEEP_EDITING';
+  vm.runInContext('renderWatchlistModal()', wlApp.ctx);
+  assert.equal(listEl.innerHTML, 'KEEP_EDITING');
+
+  // 5. closeWatchlistModal 同步關閉 #import-preview 並清空 importPreview
+  const previewDialog = wlApp.document.getElementById('import-preview');
+  let previewClosed = false;
+  previewDialog.open = true;
+  previewDialog.close = () => { previewClosed = true; previewDialog.open = false; };
+  vm.runInContext("importPreview = { entries: [{ code: '2454' }], source: 'text' }; closeWatchlistModal();", wlApp.ctx);
+  assert.equal(previewClosed, true);
+  assert.equal(vm.runInContext('importPreview', wlApp.ctx), null);
+
+  // 6. finMindSavedAt 獨立於 TWSE 快照 savedAt
+  const storage = createMemoryStorage();
+  let finMindCalls = 0;
+  const dictApp = workstation({
+    localStorage: storage,
+    fetch: async url => {
+      const target = String(url);
+      if (target.includes('STOCK_DAY_ALL')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ Date: '1151117', Code: '2330', Name: '台積電', ClosingPrice: '1000', Change: '+10' }]
+        };
+      }
+      if (target.includes('TaiwanStockInfo')) {
+        finMindCalls++;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            msg: 'success',
+            data: [{ stock_id: '6510', stock_name: '精測', industry_category: '半導體業', type: 'tpex', date: '2026-11-17' }]
+          })
+        };
+      }
+      return { ok: false, status: 404 };
+    }
+  });
+  await vm.runInContext('loadTwseOpenApiSnapshot()', dictApp.ctx);
+  await vm.runInContext('loadFinMindStockDict()', dictApp.ctx);
+  assert.equal(finMindCalls, 1);
+  assert.equal(vm.runInContext("state.dynamicStockDict['6510'].name", dictApp.ctx), '精測');
+
+  // 7. selectStock 不應汙染 state.stockNames
+  const selApp = workstation({ fetch: async () => ({ ok: false, status: 404 }) });
+  vm.runInContext("selectStock('2454', '聯發科')", selApp.ctx);
+  assert.equal(vm.runInContext("'2454' in state.stockNames", selApp.ctx), false);
+
+  // 8. loadPremarket 靜默背景更新保留既有 record
+  let settleSilentCsv;
+  let deferNextCsv = false;
+  const header = '交易日,股票代號,預測收盤價,預測時間,實際收盤價,策略版本,昨收,預測方向\n';
+  const pmApp = workstation({
+    fetch: async (url) => {
+      if (!String(url).includes('2026-11')) return { ok: false, status: 404 };
+      if (!deferNextCsv) {
+        return { ok: true, status: 200, text: async () => header + '2026-11-17,2330,1050,2026-11-17 07:00:00,,workstation-ma20-v2,1040,漲' };
+      }
+      return new Promise(resolve => {
+        settleSilentCsv = () => resolve({
+          ok: true,
+          status: 200,
+          text: async () => header + '2026-11-17,2330,1050,2026-11-17 07:00:00,1060,workstation-ma20-v2,1040,漲'
+        });
+      });
+    }
+  });
+  await vm.runInContext("state.selectedStockCode = '2330'; loadPremarket('2330')", pmApp.ctx);
+  assert.equal(vm.runInContext('state.premarket.record.price', pmApp.ctx), 1050);
+  deferNextCsv = true;
+  const silentPromise = vm.runInContext("loadPremarket('2330', { silent: true })", pmApp.ctx);
+  // 請求尚未回來前，既有 record 仍保留不被清空
+  assert.equal(vm.runInContext('state.premarket.record.price', pmApp.ctx), 1050);
+  assert.equal(vm.runInContext('state.premarket.status', pmApp.ctx), 'ready');
+  settleSilentCsv();
+  await silentPromise;
+  assert.equal(vm.runInContext('state.premarket.actualClose', pmApp.ctx), 1060);
+
+  // 9. buildCandleFromTwseQuote 缺日期回傳 null、TAIEX 價格軸寬度 76（膠囊 72）、已查到工作非紅色
+  const miscApp = workstation();
+  assert.equal(vm.runInContext("buildCandleFromTwseQuote({ close: 100 }, '2026-11-17')", miscApp.ctx), null);
+  assert.equal(vm.runInContext("buildCandleFromTwseQuote({ close: 100, date: '2026-11-20' }, '2026-11-17')", miscApp.ctx), null);
+
+  miscApp.ctx.bars = miscApp.chart(Array.from({ length: 25 }, (_, i) => 38000 + i * 20), 20);
+  vm.runInContext("state.selectedStockCode = 'TAIEX'; state.chartData = bars; state.currentBarIndex = 24; renderMainChartSVG();", miscApp.ctx);
+  assert.match(miscApp.document.getElementById('main-strategy-svg').innerHTML, /width="72" height="20" rx="4" fill="#f59e0b"/);
+
+  vm.runInContext(`
+    state.incidents.status = 'ready';
+    state.incidents.month = '2026-11';
+    state.incidents.rows = [['2026-11-17', '盤前預測', '已查到工作', '07:00', '正常']];
+    renderIncidentsModal();
+  `, miscApp.ctx);
+  const incHtml = miscApp.document.getElementById('incidents-table-container').innerHTML;
+  assert.match(incHtml, /bg-emerald-500\/15[^>]*>已查到工作</);
+  assert.doesNotMatch(incHtml, /bg-rose-500\/15[^>]*>已查到工作</);
 });

@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>台股複合交易策略工作站 — 葛蘭碧八大法則 × 布林 × MACD × 關鍵K線</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" />
   <link rel="stylesheet" href="./assets/workstation.css" />
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap');
-
     body {
       font-family: 'Noto Sans TC', 'Inter', system-ui, -apple-system, sans-serif;
       background-color: #0b0e14;
@@ -39,15 +40,96 @@
       border-color: #fbbf24;
       background: #221d18;
     }
-    @media (max-width: 767px) {
-      .chart-button { min-height: 44px; }
+    html:has(dialog[open], #chart-panel.expanded) { overflow: hidden; }
+    dialog::backdrop { background: rgb(0 0 0 / 75%); }
+    dialog.modal {
+      margin: auto;
+      color: inherit;
+      background: transparent;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: 100dvh;
     }
-
+    dialog.modal > div {
+      max-height: min(90dvh, 100%);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scroll-padding: 1rem;
+    }
+    #chart-overlay { width: 100%; height: 100dvh; max-width: none; max-height: none; }
+    #chart-panel.expanded {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      margin: 0;
+      height: 100dvh;
+      width: 100%;
+      border-radius: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    #chart-panel.expanded .chart-heading {
+      position: sticky;
+      top: -1rem;
+      padding-block: .75rem;
+      background: #131722;
+      z-index: 1;
+    }
+    #chart-panel.expanded [data-stock-heading] { display: inline; }
+    #watchlist-items-list { flex: none; }
+    #checklist-score-val { white-space: nowrap; }
+    #incidents-table-container td { overflow-wrap: anywhere; }
     @media (max-width: 767px) {
       #stock-controls[data-open="false"] { display: none; }
-      #stock-controls button, #stock-controls input, #chart-tools button, #chart-tools select, #chart-tools summary {
-        min-height: 40px;
+      .chart-button, body :is(button, select, summary, input:not([type=file])) { min-height: 44px; }
+      #chart-modes button { padding-inline: .5rem; font-size: .8125rem; }
+      #chart-top-hud { font-size: .8125rem; line-height: 1.5; }
+      #premarket-result, #premarket-values { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+      #premarket-delta-wrap { grid-row: 2; grid-column: 1 / -1; }
+      #premarket-recorded { grid-column: 1 / -1; }
+      #result-hit { grid-column: 2; grid-row: 2; justify-self: end; }
+      #result-details span:nth-child(2) { grid-area: 2 / 1; }
+      #result-details span:nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; }
+      #premarket-values span:nth-child(3) { justify-self: end; }
+      #premarket-summary > div:first-child { align-items: center; justify-content: space-between; }
+      #premarket-summary { padding-top: .125rem; }
+      #watchlist-add-code { flex-basis: 100%; }
+      #watchlist-add-name { flex: 1; min-width: 120px; }
+      #watchlist-modal > div, #incidents-modal > div { scroll-padding-top: 7rem; }
+      dialog.modal > div > div:first-child {
+        position: sticky;
+        top: -1rem;
+        z-index: 1;
+        margin-top: -1rem;
+        padding-top: 1rem;
+        background: #131722;
       }
+      #incidents-modal h2 { padding-right: 5rem; min-height: 40px; }
+      #close-incidents-btn { position: absolute; top: .75rem; right: 0; }
+      #incidents-modal > div > div:first-child { gap: .25rem; }
+      #chart-panel.expanded .chart-heading { top: -.75rem; }
+      #watchlist-items-list input { width: 0; }
+      #incidents-table-container { overflow: visible; flex: none; padding: 0; border: 0; }
+      #incidents-table-container :is(table,tbody) { display: block; }
+      #incidents-table-container thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      #incidents-table-container tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: .375rem;
+        margin-bottom: .625rem;
+        border: 1px solid #334155;
+        border-radius: .625rem;
+        padding: .75rem;
+        background: #0f172a;
+      }
+      #incidents-table-container td { padding: 0; border: 0; white-space: normal; line-height: 1.6; }
+      #incidents-table-container td:nth-child(2) { font-weight: bold; font-size: .875rem; }
+      #incidents-table-container td:nth-child(3) { grid-area: 1 / 2 / 3 / 3; }
+      #incidents-table-container td:nth-child(n+4) { grid-column: 1 / -1; }
+      #incidents-table-container td:nth-child(4) { color: #94a3b8; }
+      #incidents-table-container td:nth-child(4)::before { content: "證據時間 "; }
+      #incidents-table-container a { display: flex; align-items: center; min-height: 44px; }
     }
 
     /* 自訂捲軸樣式 */
@@ -71,9 +153,9 @@
 
   <!-- 頂部導覽與股價搜尋 -->
   <header class="border-b border-slate-800/80 bg-[#0f131c] px-3 py-2 md:px-6 md:py-3">
-    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:gap-x-4">
       <h1 class="hidden md:block text-lg font-bold tracking-tight text-white">台股複合交易策略工作站</h1>
-      <h1 id="mobile-stock-title" class="min-w-0 flex-1 truncate text-base font-bold md:hidden">台灣加權指數（TAIEX）</h1>
+      <h2 id="mobile-stock-title" class="w-full break-words text-base font-bold md:hidden">台灣加權指數（TAIEX）</h2>
       <button type="button" id="mobile-market-home" data-stock="TAIEX" hidden
         class="chart-button md:hidden text-sm">回大盤</button>
       <button type="button" id="open-watchlist-btn" aria-haspopup="dialog" aria-controls="watchlist-modal"
@@ -97,9 +179,8 @@
   </header>
 
   <!-- 觀察股票清單編輯對話框 -->
-  <div id="watchlist-modal" hidden class="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 md:p-6">
-    <div role="dialog" aria-modal="true" aria-labelledby="watchlist-modal-title"
-      class="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-700 bg-[#131722] p-4 md:p-5 shadow-2xl">
+  <dialog aria-labelledby="watchlist-modal-title" id="watchlist-modal" hidden class="modal fixed inset-0 flex items-center justify-center p-3 md:p-6">
+    <div class="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-700 bg-[#131722] p-4 md:p-5 shadow-2xl">
       <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
           <h2 id="watchlist-modal-title" class="text-base font-bold text-white">我的觀察清單</h2>
@@ -112,7 +193,7 @@
         <label for="watchlist-add-code" class="w-full text-xs font-semibold text-slate-200">新增觀察股票</label>
         <input id="watchlist-add-code" type="text" list="stock-suggestions-list" autocomplete="off"
           aria-label="新增股票代號或中文股名" placeholder="代號或中文股名（如 2454、聯發科、0050）"
-          class="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white placeholder:text-slate-400" />
+          class="min-w-[170px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white placeholder:text-slate-400" />
         <input id="watchlist-add-name" type="text" autocomplete="off"
           aria-label="自訂中文名稱" placeholder="自訂中文名稱（選填）"
           class="w-44 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white placeholder:text-slate-400" />
@@ -120,7 +201,7 @@
       </form>
       <p id="watchlist-code-preview" class="mt-1.5 text-xs text-emerald-300" hidden></p>
 
-      <div id="watchlist-items-list" class="mt-3 min-h-[120px] flex-1 space-y-2 overflow-y-auto pr-1"></div>
+      <div id="watchlist-items-list" class="mt-3 space-y-2"></div>
 
       <div class="mt-3 space-y-2 border-t border-slate-800 pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -140,18 +221,28 @@
             <textarea id="watchlist-import-textarea" rows="3" aria-label="匯入觀察清單文字"
               placeholder="支援 CSV（如：股票代號,中文名稱&#10;2454,聯發科）或 JSON 格式"
               class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-xs text-slate-200 placeholder:text-slate-500"></textarea>
-            <button type="button" data-watchlist-action="import-text" class="chart-button border-amber-500/50 bg-amber-500/15 text-xs font-semibold text-amber-300">套用匯入文字</button>
+            <button type="button" data-watchlist-action="import-text" class="chart-button border-amber-500/50 bg-amber-500/15 text-xs font-semibold text-amber-300">預覽匯入內容</button>
           </div>
         </details>
         <p id="watchlist-feedback" role="status" class="text-xs text-amber-300" hidden></p>
       </div>
     </div>
-  </div>
+  </dialog>
+
+  <dialog id="import-preview" aria-labelledby="import-title" class="m-auto w-[min(90vw,26rem)] rounded-xl border border-slate-700 bg-[#131722] p-5 text-slate-100">
+    <h2 id="import-title" class="font-bold">匯入觀察清單</h2>
+    <p id="import-count" class="my-3 text-sm text-sky-300"></p>
+    <p class="text-sm text-slate-300">合併會保留原有排序和自訂名稱，只把新標的加在最後。取代會覆蓋目前的個人清單。</p>
+    <div class="mt-4 flex flex-wrap gap-2 text-sm">
+      <button type="button" autofocus data-watchlist-action="merge" class="chart-button bg-amber-500/20 font-bold">合併清單</button>
+      <button type="button" data-watchlist-action="replace" class="chart-button text-rose-300">取代清單</button>
+      <button type="button" data-watchlist-action="cancel" class="chart-button">取消</button>
+    </div>
+  </dialog>
 
   <!-- 站內排程異常紀錄檢視對話框 -->
-  <div id="incidents-modal" hidden class="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 md:p-6">
-    <div role="dialog" aria-modal="true" aria-labelledby="incidents-modal-title"
-      class="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-700 bg-[#131722] p-4 md:p-5 shadow-2xl">
+  <dialog aria-labelledby="incidents-modal-title" id="incidents-modal" hidden class="modal fixed inset-0 flex items-center justify-center p-3 md:p-6">
+    <div class="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-700 bg-[#131722] p-4 md:p-5 shadow-2xl">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
           <h2 id="incidents-modal-title" class="text-base font-bold text-white">排程異常與稽核紀錄</h2>
@@ -176,23 +267,25 @@
       <p id="incidents-status" role="status" class="mt-2 text-xs text-amber-300" hidden></p>
       <div id="incidents-table-container" class="mt-2 min-h-[160px] flex-1 overflow-auto rounded-lg border border-slate-800 bg-slate-950/60 p-2 text-xs"></div>
     </div>
-  </div>
+  </dialog>
+
+  <dialog id="chart-overlay" aria-label="全螢幕圖表" class="m-auto bg-transparent text-slate-100"></dialog>
 
   <!-- 匯出成功提示訊息條 (預設隱藏，取代 alert) -->
-  <div id="toast-notification" class="hidden fixed bottom-5 right-5 z-50 bg-emerald-950/95 border border-emerald-400 text-emerald-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold">
+  <div id="toast-notification" popover="manual" role="status" aria-live="polite" class="hidden fixed inset-auto bottom-5 right-5 m-0 z-50 bg-emerald-950/95 border border-emerald-400 text-emerald-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold">
     <span class="text-base">✅</span>
     <span id="toast-text">檔案已匯出！</span>
   </div>
 
   <!-- 主內容區 -->
   <main class="max-w-[1440px] mx-auto px-3 py-3 md:px-6 md:py-5 space-y-4">
-    <p class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><strong>投資風險提醒</strong>　行情與模型推算僅供研究參考，不構成投資建議。實際走勢可能與預測不同，投資可能損失本金。</p>
+    <p class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 md:text-sm"><strong>投資風險提醒</strong>　僅供研究，<span class="hidden md:inline">不構成投資建議。實際走勢可能與模型預測不同，</span>投資可能損失本金。</p>
     <section class="rounded-xl border border-slate-800 bg-[#151924] p-3 md:p-4">
-      <div class="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:gap-5">
+      <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_1.2fr_auto] md:gap-5">
         <div>
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <h2 id="stock-title" class="hidden truncate text-lg font-bold md:block">台灣加權指數（TAIEX）</h2>
+              <h2 id="stock-title" class="hidden break-words text-lg font-bold md:block">台灣加權指數（TAIEX）</h2>
               <span id="stock-en-name" class="hidden text-xs text-slate-400 md:inline"></span>
               <span id="stock-sector-badge" class="hidden text-xs text-slate-400 md:inline"></span>
               <div id="stock-summary-status" class="text-xs font-medium text-slate-300"></div>
@@ -224,9 +317,18 @@
             <span class="text-slate-300">方向 <strong id="premarket-direction" class="text-sm"></strong></span>
             <time id="premarket-recorded" class="font-mono text-slate-400"></time>
           </div>
+          <div id="premarket-result" hidden role="status" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
+            <span id="result-pending">待收盤核對</span>
+            <div id="result-details" class="contents" hidden>
+              <span>實際收盤 <strong id="result-actual" class="font-mono text-sm text-white"></strong></span>
+              <span>絕對誤差 <strong id="result-error" class="font-mono text-slate-100"></strong></span>
+              <span>實際方向 <strong id="result-direction"></strong></span>
+              <strong id="result-hit" class="rounded border border-slate-600 px-2 py-0.5"></strong>
+            </div>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-start gap-x-3 md:flex-col md:items-end md:gap-y-1">
+        <div class="flex flex-wrap items-start gap-x-3 lg:flex-col lg:items-end lg:gap-y-1">
           <a id="intraday-quote-link" href="https://mis.twse.com.tw/stock/index.jsp" target="_blank" rel="noopener noreferrer"
             title="另開證交所基本市況報導即時行情頁" class="chart-button inline-flex items-center text-xs font-semibold text-amber-300">大盤盤中行情 ↗</a>
           <details id="manual-price-details" class="text-xs text-slate-300 md:self-start">
@@ -242,45 +344,14 @@
       </div>
     </section>
 
-    <!-- 盤前／外部多空風向參考面板（與正式預測模型隔離） -->
-    <section id="external-signals-panel" aria-label="盤前與外部多空風向參考" class="rounded-xl border border-slate-800 bg-[#151924] p-3 md:p-4">
-      <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-xs font-bold text-slate-100 md:text-sm">🧭 盤前／外部多空風向參考</h3>
-        <span id="external-signals-disclaimer" class="text-[11px] text-amber-300/90">外部訊號與夜盤風向僅供輔助參考，不影響正式 workstation-ma20-v2 預測模型</span>
-      </div>
-      <div class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-        <!-- (a) Trump Code 訊號參考 -->
-        <div id="trump-code-card" class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-slate-100">Trump Code 訊號參考</span>
-            <a id="trump-code-link" href="https://trumpcode.washinmura.jp/" target="_blank" rel="noopener noreferrer"
-              class="text-[11px] font-medium text-sky-300 underline hover:text-sky-200">公開觀測站 ↗</a>
-          </div>
-          <p id="trump-code-summary" class="mt-1 text-slate-300">載入公開報表摘要中…</p>
-          <p id="trump-code-meta" class="mt-0.5 font-mono text-[11px] text-slate-400"></p>
-        </div>
-
-        <!-- (b) 台股夜盤（台指期 TX 盤後） -->
-        <div id="tx-night-card" class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-slate-100">台股夜盤（台指期 TX 盤後）</span>
-            <a id="taifex-night-link" href="https://mis.taifex.com.tw/futures/AfterHoursSession/EquityIndices/FuturesDomestic/" target="_blank" rel="noopener noreferrer"
-              class="text-[11px] font-medium text-sky-300 underline hover:text-sky-200">期交所盤後即時行情 ↗</a>
-          </div>
-          <p id="tx-night-summary" class="mt-1 font-mono font-semibold text-slate-200">載入台指期盤後參考中…</p>
-          <p class="mt-1 text-xs text-slate-300">台指期盤後交易為營業日 15:00 至次日 05:00（台灣時間）。期貨價格可能與現貨指數不同。</p>
-          <p id="tx-night-meta" class="mt-0.5 text-[11px] text-slate-400"></p>
-        </div>
-      </div>
-    </section>
-
     <div class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-12">
-        <section class="min-w-0 rounded-xl border border-slate-800 bg-[#131722] p-3 md:p-4 xl:col-span-8" aria-label="日 K 圖表">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <section id="chart-panel" class="min-w-0 rounded-xl border border-slate-800 bg-[#131722] p-3 md:p-4 xl:col-span-8" aria-label="日 K 圖表">
+          <div class="chart-heading mb-2 flex flex-wrap items-center justify-between gap-1">
             <div id="chart-modes" class="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-slate-950/80 p-1" aria-label="圖表模式" role="group">
               <button type="button" id="mode-btn-forecast" data-mode="RECENT_FORECAST">日 K ＋ 情境</button>
               <button type="button" id="mode-btn-fullcycle" data-mode="FULL_CYCLE">全週期示範</button>
             </div>
+            <button type="button" id="chart-expand" aria-pressed="false" aria-controls="chart-panel" class="chart-button px-2 text-xs font-semibold">全螢幕</button>
             <p id="chart-data-source" class="text-xs leading-relaxed text-slate-300"></p>
           </div>
           <div id="chart-top-hud" class="mb-1 flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs"></div>
@@ -373,6 +444,40 @@
           </div>
         </div>
     </div>
+
+    <!-- 盤前／外部多空風向參考面板（與正式預測模型隔離） -->
+    <details id="external-signals-panel" aria-label="盤前與外部多空風向參考" class="rounded-xl border border-slate-800 bg-[#151924] p-3 md:p-4">
+      <summary class="cursor-pointer text-sm font-semibold">盤前與外部多空風向參考</summary>
+      <span id="external-signals-disclaimer" class="my-2 block text-xs text-amber-300/90">外部訊號與夜盤風向僅供輔助參考，不影響正式 workstation-ma20-v2 預測模型</span>
+      <div class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+        <!-- (a) Trump Code 訊號參考 -->
+        <div id="trump-code-card" class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-slate-100">Trump Code 訊號參考</span>
+            <a id="trump-code-link" href="https://trumpcode.washinmura.jp/" target="_blank" rel="noopener noreferrer"
+              class="text-[11px] font-medium text-sky-300 underline hover:text-sky-200">公開觀測站 ↗</a>
+          </div>
+          <p id="trump-code-summary" class="mt-1 text-slate-300">載入公開報表摘要中…</p>
+          <details id="trump-details" class="mt-1" hidden>
+            <summary class="cursor-pointer text-sky-300">展開報表摘要</summary>
+            <p id="trump-full-summary" class="mt-1 whitespace-pre-wrap break-words leading-relaxed text-slate-300"></p>
+          </details>
+          <p id="trump-code-meta" class="mt-0.5 font-mono text-[11px] text-slate-400"></p>
+        </div>
+
+        <!-- (b) 台股夜盤（台指期 TX 盤後） -->
+        <div id="tx-night-card" class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-slate-100">台股夜盤（台指期 TX 盤後）</span>
+            <a id="taifex-night-link" href="https://mis.taifex.com.tw/futures/AfterHoursSession/EquityIndices/FuturesDomestic/" target="_blank" rel="noopener noreferrer"
+              class="text-[11px] font-medium text-sky-300 underline hover:text-sky-200">期交所盤後即時行情 ↗</a>
+          </div>
+          <p id="tx-night-summary" class="mt-1 font-mono font-semibold text-slate-200">載入台指期盤後參考中…</p>
+          <p class="mt-1 text-xs text-slate-300">台指期盤後交易為營業日 15:00 至次日 05:00（台灣時間）。期貨價格可能與現貨指數不同。</p>
+          <p id="tx-night-meta" class="mt-0.5 text-[11px] text-slate-400"></p>
+        </div>
+      </div>
+    </details>
 
     <!-- 底部葛蘭碧八大買賣點完整速查矩陣 -->
     <section class="bg-[#151924] border border-slate-800 rounded-xl p-4 shadow-xl">

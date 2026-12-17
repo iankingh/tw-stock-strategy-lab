@@ -212,20 +212,14 @@ export function parseTrumpCodeReport(raw) {
     null;
   const date = normalizeDateString(dateCandidate);
 
-  const signalArray = Array.isArray(data.signals)
-    ? data.signals
-    : Array.isArray(data.predictions)
-      ? data.predictions
-      : Array.isArray(data.active_signals)
-        ? data.active_signals
-        : Array.isArray(data.items)
-          ? data.items
-          : [];
+  const signalArray = [data.signals, data.signals_detected, data.predictions, data.active_signals, data.items]
+    .find(Array.isArray) ?? [];
   const signalCount = typeof data.signal_count === 'number' ? data.signal_count : signalArray.length;
 
   // 方向擷取：優先頂層欄位，否則依訊號陣列統計多空票數
   const rawDir =
     data.direction ??
+    data.direction_summary?.consensus ??
     data.signal ??
     data.overall_signal ??
     data.market_bias ??
@@ -278,10 +272,6 @@ export function parseTrumpCodeReport(raw) {
       break;
     }
   }
-  if (summaryText.length > 220) {
-    summaryText = `${summaryText.slice(0, 217)}…`;
-  }
-
   // 信心指標擷取（避免將 1–10 影響力分數誤判為百分比信心值）
   const safeScoreAsConf =
     (typeof data.score === 'number' && data.score >= 0 && data.score <= 1) ||
