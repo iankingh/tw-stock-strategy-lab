@@ -13,9 +13,11 @@ const data = fileURLToPath(new URL('../data/', import.meta.url));
 const initialDay = '2026-11-26';
 const firstSlotAudit = '2026-11-26';
 const slots = [
-  ['0 7 * * *', '07:00', '盤前預測'], ['20 7 * * *', '07:20', '盤前補跑'],
-  ['15 9 * * *', '09:15', '盤前稽核'], ['0 17 * * *', '17:00', '收盤'],
-  ['45 17 * * *', '17:45', '收盤補抓']
+  [['0 7 * * 1-5', '0 7 * * *'], '07:00', '盤前預測'],
+  [['20 7 * * 1-5', '20 7 * * *'], '07:20', '盤前補跑'],
+  [['15 9 * * 1-5', '15 9 * * *'], '09:15', '盤前稽核'],
+  [['0 17 * * 1-5', '0 17 * * *'], '17:00', '收盤'],
+  [['45 17 * * 1-5', '45 17 * * *'], '17:45', '收盤補抓']
 ];
 const failures = new Set(['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale']);
 const local = iso => taipeiClock(new Date(iso)).timestamp;
@@ -65,12 +67,13 @@ export class Journal {
 export async function auditDay(day, now, runs, records, journal, targetsForDay = trackingSymbols) {
   if (!await isTradingDate(day)) return;
   const affected = new Set();
-  for (const [cron, time, label] of slots) {
+  for (const [crons, time, label] of slots) {
     const planned = Date.parse(day + 'T' + time + ':00+08:00');
     const deadline = planned + 15 * 60000;
     if (+now < deadline) continue;
+    const titles = new Set(crons.map(cron => '排程 ' + cron));
     // GitHub 只提供 cron 字串；每個時段比對自該次至隔日同一時段前建立的 run。
-    const run = runs.find(r => r.event === 'schedule' && r.display_title === '排程 ' + cron &&
+    const run = runs.find(r => r.event === 'schedule' && titles.has(r.display_title) &&
       Date.parse(r.created_at) >= planned && Date.parse(r.created_at) < planned + 86400000);
     const previouslyMissing = await journal.has(day, 'slot-' + time + '-missing');
     if (!run || Date.parse(run.created_at) > deadline || previouslyMissing || failures.has(run.conclusion)) {
@@ -123,11 +126,23 @@ function github(route) {
 
 export function recordedReason(log) {
   const lines = log.split(/\r?\n/);
-  for (const line of lines.reverse()) {
+  // 取第一個失敗原因，避免後續核對缺漏的訊息蓋掉原始錯誤。
+  for (const line of lines) {
     const match = line.match(/\d\d:\d\d:\d\d(?:\.\d+)?Z (?:行情工作失敗：(.{1,400})|(\d{4}-\d\d-\d\d: \d+ forecasts missing; job started at [^\n]{1,180}|缺漏標的：[^。\r\n]+。|尚缺 \d+ 筆收盤價))$/);
     if (match) return (match[1] || match[2]).replace(/[<>[\]`]/g, '');
   }
   return '';
+}
+
+function isStandbyCancellation(run, jobs) {
+  const recovery = run.path ? run.path === '.github/workflows/premarket-recovery.yml' : run.name === '台股盤前與收盤備援';
+  if (!recovery || run.conclusion !== 'cancelled') return false;
+  const standby = jobs.find(job => job.name === 'standby' && job.conclusion === 'cancelled');
+  if (!standby) return false;
+  // 佇列中的待命可能尚無步驟。其他工作或步驟出錯時保留原始狀態。
+  const completed = item => item.conclusion === 'success' || item.conclusion === 'skipped';
+  return jobs.every(job => (job === standby || completed(job)) &&
+    (job.steps ?? []).every(step => completed(step) || (job === standby && step.conclusion === 'cancelled')));
 }
 
 export async function auditFailure(run, journal, getJobs, reasonFor = () => '') {
@@ -143,8 +158,10 @@ export async function auditFailure(run, journal, getJobs, reasonFor = () => '') 
   });
   const reason = await reasonFor(run.id, attempt);
   if (reason) details.push(reason);
+  const standbyCancelled = !reason && isStandbyCancellation(run, jobs);
+  if (standbyCancelled) details.push('GitHub 狀態 cancelled，取消原因未確認');
   const url = run.html_url + '/attempts/' + attempt;
-  await journal.add(at.slice(0, 10), key, run.display_title || run.name, run.conclusion, at,
+  await journal.add(at.slice(0, 10), key, run.display_title || run.name, standbyCancelled ? '待命取消' : run.conclusion, at,
     details.join('、') + ' [第 ' + attempt + ' 次執行](' + url + ')');
 }
 
@@ -187,11 +204,6 @@ async function main() {
       await auditFailure(previous, journal, getJobs, reasonFor);
     }
     await auditFailure(run, journal, getJobs, reasonFor);
-  }
-  // 舊工作可能在回查範圍外被重新執行。
-  if (process.env.GITHUB_EVENT_NAME === 'workflow_run') {
-    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-    await auditFailure(event.workflow_run, journal, getJobs, reasonFor);
   }
   const records = new MonthlyRecords(join(data, 'daily-price-tracking'));
   for (let day = start; day <= today; day = shiftDate(day, 1)) {

@@ -7,12 +7,14 @@
 使用 Node.js 26+，在專案根目錄執行：
 
 ```sh
+npm ci
 node --test
 npm run build:css
 tsc -p jsconfig.json
 python3 -m http.server 8000
 ```
 
+- 首次執行測試或鎖定檔更新後，先用 `npm ci` 安裝開發依賴。排程測試使用 `yaml` 讀取實際的備援工作流程設定。
 - `node --test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
 - `npm run build:css`：修改 `index.html` 或 `workstation.js` 的 Tailwind 類別後重建 `assets/workstation.css`。
 - `tsc -p jsconfig.json`：檢查 `shared/` 共用模組 JSDoc 型別（需本機安裝 TypeScript CLI）。
@@ -36,16 +38,19 @@ node research/five-day-backtest.mjs
 
 | 台灣時間 | 工作內容 |
 | --- | --- |
-| `04:00`–`05:59` | 備援排程若於此區間啟動，安排唯讀待命等到 `06:00` 準時補盤前預測 |
+| `03:00`–`05:59` | 備援工作在交易日此時段啟動時，唯讀待命至 `06:00`，再交由正式工作檢查並補寫盤前預測 |
 | `06:00`–`08:59` | **正式盤前寫入時段**；主排程 `07:00`、`07:20` 與備援 `06:43`、`07:11`、`07:41`、`08:11`、`08:41` 依缺項補寫單日 CSV 與五日 JSON |
 | `09:15` | 盤前稽核（`audit`），檢查當日各追蹤標的的單日預測與五個目標價是否齊全，缺漏時標示失敗 |
-| `15:00`–`16:59` | 備援排程提早啟動時安排待命等到 `17:00` 補收盤 |
+| `13:00`–`16:59` | 備援工作在交易日此時段啟動時，唯讀待命至 `17:00`，再交由正式工作補收盤 |
 | `17:00`、`17:45` | 查詢證交所 OpenAPI／櫃買中心 OpenAPI（上櫃標的）／全市場收盤表／月報（個股備援 FinMind）補寫當日實際收盤與 `data/taiex.json` |
 
+- 備援依實際啟動時間判斷。待命會占用 GitHub Actions 執行時間，盤前最長 3 小時、收盤最長 4 小時。測試會檢查 `standby` 的 `timeout-minutes`（目前 250 分鐘）至少涵蓋最長待命時間，並另留 10 分鐘準備環境。
 - 盤前預測必須在 `06:00:00` 起、`09:00:00` 前開始並完成；逾時留白、重跑保留已發布的原值與時間。
 - 資料部分成功時先保存成功項，缺項列入 Actions 摘要與 [每月異常紀錄](../data/tracking-incidents)。
 
 ## 手動核對與排查
+
+月報的黃色「待命取消」表示只有備援待命工作被取消，未發現其他失敗。請依執行連結確認原因，並核對同日的「資料已齊」或「期限內缺資料」。若有缺漏，仍依下方流程處理。舊月報保留原始 `cancelled` 狀態。每次執行嘗試只記一次，新增紀錄採用失敗日誌中第一個可辨識的原因。
 
 ```sh
 node scripts/daily-price-tracking.mjs verify YYYY-MM-DD
@@ -69,7 +74,7 @@ node scripts/daily-price-tracking.mjs check-recovery
 2. **使用 CSV**。在 `data/tracked-stocks.csv` 以 `code,name` 作為表頭，每行填一檔。若檔案存在且非空，批次與網頁都優先採用 CSV。舊版含額外欄位的 CSV 與含 `stocks` 的 JSON 仍可匯入。
 
    [個股預設資料](../data/stock-defaults.json) 保存既有標的的啟用日、產業說明與示範價格。**新增正式排程標的時，務必於此處依代號設定生效交易日為 `startDate`**；若未設 `startDate`，`tracking-incidents.mjs` 回查過去 7 天歷史紀錄時會誤判該標的缺漏並使稽核工作失敗。停止追蹤時，將其追蹤期間記入[歷史清單](../data/retired-tracked-stocks.json)，即可從正式清單移除。工作站於台灣時間 17:00 起顯示下一交易日的正式清單。
-3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，可直接於工作站導覽列開啟「我的觀察清單」新增、排序、改名或匯入／匯出 CSV 與 JSON（儲存於瀏覽器 `localStorage`），隨時可一鍵重設回 `data/tracked-stocks.json` 預設清單。
+3. **僅在瀏覽器調整個人觀察清單**：不需修改儲存庫檔案，開啟「我的觀察清單」即可新增、排序、改名或匯出，設定儲存在瀏覽器 `localStorage`。匯入 CSV／JSON 檔或貼上文字後會先顯示筆數。「合併清單」保留現有順序和名稱，新代號依匯入順序附加。「取代清單」及「重設回預設清單」會再次確認。取消預覽不影響原有清單。
 4. **更新全市場台股／ETF 中文名稱靜態檔（`data/tw-stock-names.json`）**：
    ```sh
    node scripts/sync-stock-names.mjs

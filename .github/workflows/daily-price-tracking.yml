@@ -3,15 +3,15 @@ run-name: ${{ github.event.schedule && format('排程 {0}', github.event.schedul
 
 on:
   schedule:
-    - cron: '0 7 * * *'
+    - cron: '0 7 * * 1-5'
       timezone: Asia/Taipei
-    - cron: '20 7 * * *'
+    - cron: '20 7 * * 1-5'
       timezone: Asia/Taipei
-    - cron: '15 9 * * *'
+    - cron: '15 9 * * 1-5'
       timezone: Asia/Taipei
-    - cron: '0 17 * * *'
+    - cron: '0 17 * * 1-5'
       timezone: Asia/Taipei
-    - cron: '45 17 * * *'
+    - cron: '45 17 * * 1-5'
       timezone: Asia/Taipei
   workflow_call:
     inputs:
@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   record:
-    if: github.ref == 'refs/heads/main' && github.event.schedule != '15 9 * * *' && inputs.mode != 'audit'
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '15 9 * * 1-5' && inputs.mode != 'audit'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 20
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -69,9 +69,9 @@ jobs:
             mode="$INPUT_MODE"
           else
             case "$ACTION_SCHEDULE" in
-              '0 7 * * *'|'20 7 * * *') mode=forecast ;;
-              '0 17 * * *') mode=close ;;
-              '45 17 * * *') mode=retry ;;
+              '0 7 * * 1-5'|'20 7 * * 1-5') mode=forecast ;;
+              '0 17 * * 1-5') mode=close ;;
+              '45 17 * * 1-5') mode=retry ;;
               *) echo "Unrecognized schedule: $ACTION_SCHEDULE"; exit 1 ;;
             esac
           fi
@@ -95,7 +95,7 @@ jobs:
           done
           exit 1
       - name: 核對已保存的五日預估與首日 CSV
-        if: ${{ !cancelled() && steps.collect.outputs.path_date != '' }}
+        if: ${{ steps.collect.outcome == 'success' && steps.collect.outputs.path_date != '' }}
         env:
           PATH_DATE: ${{ steps.collect.outputs.path_date }}
         run: node scripts/daily-price-tracking.mjs check-paths "$PATH_DATE"
@@ -113,7 +113,7 @@ jobs:
         run: node scripts/daily-price-tracking.mjs check-close "$RETRY_DATE" "$RETRY_SCOPE"
   audit:
     name: 檢查盤前預測缺漏
-    if: github.ref == 'refs/heads/main' && (github.event.schedule == '15 9 * * *' || inputs.mode == 'audit')
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '15 9 * * 1-5' || inputs.mode == 'audit')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

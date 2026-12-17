@@ -6,13 +6,16 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    # 隔夜每小時一次，即使 GitHub 延後數小時建立事件，抵達盤前仍可補跑。
-    - cron: '43 0-6,22-23 * * *'
+    # 週一至週六凌晨每小時一次：涵蓋平日盤前備援，並保留週六凌晨補抓週五延遲收盤。
+    - cron: '43 0-6 * * 1-6'
       timezone: Asia/Taipei
-    # 下午起每小時另安排一次，若延到晚間才啟動，仍可補收盤。
-    - cron: '23 12-21 * * *'
+    # 週日至週四晚間每小時一次：涵蓋隔日平日盤前的隔夜備援。
+    - cron: '43 22-23 * * 0-4'
       timezone: Asia/Taipei
-    - cron: '11,41 7-8 * * *'
+    # 平日下午起每小時另安排一次，若延到晚間才啟動，仍可補收盤。
+    - cron: '23 12-21 * * 1-5'
+      timezone: Asia/Taipei
+    - cron: '11,41 7-8 * * 1-5'
       timezone: Asia/Taipei
   workflow_dispatch:
 
@@ -27,11 +30,14 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       mode: ${{ steps.check.outputs.mode }}
       trade_date: ${{ steps.check.outputs.trade_date }}
-      wait_date: ${{ steps.check.outputs.wait_date }}
-      wait_mode: ${{ steps.check.outputs.wait_mode }}
+      wait_date: ${{ steps.dedup.outputs.wait_date }}
+      wait_mode: ${{ steps.dedup.outputs.wait_mode }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,6 +50,25 @@ jobs:
       - name: 依實際台灣時間檢查缺漏
         id: check
         run: node scripts/daily-price-tracking.mjs check-recovery
+      - name: 避免重複啟動待命工作
+        id: dedup
+        if: ${{ github.event_name != 'workflow_run' && steps.check.outputs.wait_date != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_DATE: ${{ steps.check.outputs.wait_date }}
+          WAIT_MODE: ${{ steps.check.outputs.wait_mode }}
+        run: |
+          if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/premarket-recovery.yml/runs?branch=main&status=in_progress&per_page=20" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id][]" 2>/dev/null); then
+            for run_id in $runs; do
+              active=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=20" --jq '[.jobs[] | select(.name == "standby" and (.status == "in_progress" or .status == "queued"))] | length' 2>/dev/null || echo 0)
+              if [ "${active:-0}" -gt 0 ]; then
+                echo "已有進行中的待命工作（run ${run_id}），略過重複啟動 standby。"
+                exit 0
+              fi
+            done
+          fi
+          echo "wait_date=$WAIT_DATE" >> "$GITHUB_OUTPUT"
+          echo "wait_mode=$WAIT_MODE" >> "$GITHUB_OUTPUT"
 
   recover:
     needs: check
@@ -58,9 +83,10 @@ jobs:
 
   standby:
     needs: check
-    if: ${{ !cancelled() && needs.check.outputs.wait_date != '' }}
+    if: ${{ !cancelled() && github.event_name != 'workflow_run' && needs.check.outputs.wait_date != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    # 收盤最長待命 4 小時，另留 10 分鐘準備環境。
+    timeout-minutes: 250
     concurrency:
       group: tracking-standby-${{ needs.check.outputs.wait_mode }}-${{ needs.check.outputs.wait_date }}
       cancel-in-progress: false

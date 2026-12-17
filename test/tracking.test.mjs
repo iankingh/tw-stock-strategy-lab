@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
 import { onTimeForecast, runForecast, runClose, retryDates, checkCloses, closeScheduleDate, recoveryTask, standbyTask, waitForCollection, trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { findPremarketRecord } from '../shared/premarket.js';
@@ -183,18 +184,20 @@ test('兩條證交所路徑均失敗時，摘要留存股票與 HTTP 錯誤，�
 
 test('主排程（盤前、盤前稽核與晚間收盤）延遲跨午夜時對應原交易日與原月份', async t => {
   const clock = time => ({ date: '2026-12-01', timestamp: '2026-12-01 ' + time, hour: Number(time.slice(0, 2)) });
-  assert.equal(closeScheduleDate(clock('01:00:00'), '0 7 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('06:59:59'), '0 7 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('07:00:00'), '0 7 * * *'), '2026-12-01');
-  assert.equal(closeScheduleDate(clock('07:19:59'), '20 7 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('07:20:00'), '20 7 * * *'), '2026-12-01');
-  assert.equal(closeScheduleDate(clock('00:15:00'), '15 9 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('09:14:59'), '15 9 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('09:15:00'), '15 9 * * *'), '2026-12-01');
-  assert.equal(closeScheduleDate(clock('02:45:00'), '45 17 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('17:00:00'), '0 17 * * *'), '2026-12-01');
-  assert.equal(closeScheduleDate(clock('17:44:59'), '45 17 * * *'), '2026-11-30');
-  assert.equal(closeScheduleDate(clock('17:45:00'), '45 17 * * *'), '2026-12-01');
+  for (const dow of ['1-5', '*']) {
+    assert.equal(closeScheduleDate(clock('01:00:00'), `0 7 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('06:59:59'), `0 7 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('07:00:00'), `0 7 * * ${dow}`), '2026-12-01');
+    assert.equal(closeScheduleDate(clock('07:19:59'), `20 7 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('07:20:00'), `20 7 * * ${dow}`), '2026-12-01');
+    assert.equal(closeScheduleDate(clock('00:15:00'), `15 9 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('09:14:59'), `15 9 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('09:15:00'), `15 9 * * ${dow}`), '2026-12-01');
+    assert.equal(closeScheduleDate(clock('02:45:00'), `45 17 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('17:00:00'), `0 17 * * ${dow}`), '2026-12-01');
+    assert.equal(closeScheduleDate(clock('17:44:59'), `45 17 * * ${dow}`), '2026-11-30');
+    assert.equal(closeScheduleDate(clock('17:45:00'), `45 17 * * ${dow}`), '2026-12-01');
+  }
   assert.equal(closeScheduleDate(clock('07:00:00'), undefined), '2026-12-01');
 
   // 盤前排程延遲跨午夜至隔日凌晨：前日資料已齊時不失敗，前日實際缺漏時仍報錯
@@ -280,14 +283,76 @@ test('11 月 23 日 04:49:54 備援等到 06:00，即使下一輪排程 09:58 �
   await runForecast(saved, date, at('09:58:11'), () => assert.fail('已有七筆時不可重抓'), undefined, start);
 });
 
-test('清晨待命遵守交易日及兩小時上限，晚起時仍由寫入工作檢查截止', async t => {
+test('備援工作逾時須涵蓋最長待命時間並預留至少 10 分鐘', async () => {
+  const file = new URL('../.github/workflows/premarket-recovery.yml', import.meta.url);
+  const workflow = parseYaml(await readFile(file, 'utf8'));
+  const timeout = workflow.jobs.standby['timeout-minutes'];
+  assert.ok(Number.isInteger(timeout), 'standby 需設定整數分鐘的逾時限制');
+  const date = '2026-12-14';
+  const midnight = Date.parse(date + 'T00:00:00+08:00');
+  const durations = new Map();
+  // 待命視窗按整點判斷，從每個可進入的整點實際計算等待分鐘數。
+  for (let hour = 0; hour < 24; hour++) {
+    const start = midnight + hour * 3_600_000;
+    let now = start;
+    const clock = () => taipeiClock(new Date(now));
+    const slot = await standbyTask(clock());
+    if (!slot) continue;
+    await waitForCollection(date, slot.mode, clock, async ms => { now += ms; });
+    const minutes = (now - start) / 60_000;
+    durations.set(slot.mode, Math.max(durations.get(slot.mode) ?? 0, minutes));
+  }
+  assert.ok(durations.has('forecast') && durations.has('retry'));
+  for (const [mode, minutes] of durations) {
+    assert.ok(timeout >= minutes + 10, mode + ' 最長待命 ' + minutes + ' 分鐘，逾時限制至少須為 ' + (minutes + 10) + ' 分鐘');
+  }
+});
+
+test('休市不待命，盤前跨日醒來拒絕交接，重複待命在目標時間後不再等待', async () => {
+  const date = '2026-12-24';
+  const at = (day, time) => taipeiClock(new Date(day + 'T' + time + '+08:00'));
+  const never = () => assert.fail('不應再等待');
+  for (const [mode, start, end] of [['forecast', '03:43:00', '06:00:01'], ['retry', '13:23:00', '17:00:01']]) {
+    const holiday = at('2026-12-25', start);
+    assert.equal(await standbyTask(holiday), null);
+    await assert.rejects(waitForCollection(holiday.date, mode, () => holiday, never), /無法為/);
+    const first = await standbyTask(at(date, start));
+    const next = await standbyTask(at(date, mode === 'forecast' ? '04:43:00' : '14:23:00'));
+    assert.deepEqual(first, { date, mode });
+    assert.deepEqual(next, first);
+    await waitForCollection(next.date, next.mode, () => at(date, end), never);
+  }
+  let now = at(date, '03:00:00');
+  await assert.rejects(waitForCollection(date, 'forecast', () => now, async () => {
+    now = at('2026-12-25', '06:00:00');
+  }), /待命結束時間異常/);
+});
+
+test('12 月延遲案例在備援啟動後待命，到正式時段才補跑', async () => {
+  for (const [date, start, mode, target] of [
+    ['2026-12-11', '03:55:33', 'forecast', '06:00:00'],
+    ['2026-12-14', '03:17:49', 'forecast', '06:00:00'],
+    ['2026-12-10', '13:15:35', 'retry', '17:00:00'],
+    ['2026-12-14', '13:19:18', 'retry', '17:00:00']
+  ]) {
+    const at = time => Date.parse(`${date}T${time}+08:00`);
+    let now = at(start);
+    const clock = () => taipeiClock(new Date(now));
+    assert.deepEqual(await standbyTask(clock()), { date, mode });
+    await waitForCollection(date, mode, clock, async ms => { now += ms; });
+    assert.equal(now, at(target));
+    assert.equal(await standbyTask(clock()), null);
+  }
+});
+
+test('清晨待命遵守交易日及三小時上限，晚起時仍由寫入工作檢查截止', async t => {
   const date = '2026-11-23';
   const at = (time, day = date) => taipeiClock(new Date(`${day}T${time}+08:00`));
-  for (const time of ['03:59:59', '06:00:00', '09:58:11']) assert.equal(await standbyTask(at(time)), null);
-  for (const time of ['04:00:00', '05:59:59']) assert.deepEqual(await standbyTask(at(time)), { mode: 'forecast', date });
+  for (const time of ['02:59:59', '06:00:00', '09:58:11']) assert.equal(await standbyTask(at(time)), null);
+  for (const time of ['03:00:00', '05:59:59']) assert.deepEqual(await standbyTask(at(time)), { mode: 'forecast', date });
   assert.equal(await standbyTask(at('04:49:54', '2026-11-22')), null);
   const never = () => assert.fail('此情境不可等待');
-  await assert.rejects(waitForCollection(date, 'forecast', () => at('03:59:59'), never), /尚未進入/);
+  await assert.rejects(waitForCollection(date, 'forecast', () => at('02:59:59'), never), /尚未進入/);
   await assert.rejects(waitForCollection(date, 'forecast', () => at('06:01:00', '2026-11-24'), never), /無法為/);
   const late = at('09:58:11');
   await waitForCollection(date, 'forecast', () => late, never);
@@ -327,14 +392,14 @@ test('11 月 23 日 16:58:04 備援先查上個交易日，到 17:00 補齊當�
   assert.equal(await recoveryTask(disk, now, start), null);
 });
 
-test('下午待命限於交易日的兩小時內，跨月甦醒仍可補原交易日收盤', async () => {
+test('下午待命限於交易日的四小時內，跨月甦醒仍可補原交易日收盤', async () => {
   const date = '2026-11-30';
   const at = (time, day = date) => taipeiClock(new Date(`${day}T${time}+08:00`));
   const never = () => assert.fail('此情境不可等待');
-  for (const time of ['15:00:00', '16:59:59']) assert.deepEqual(await standbyTask(at(time)), { mode: 'retry', date });
-  for (const time of ['14:59:59', '17:00:00']) assert.equal(await standbyTask(at(time)), null);
+  for (const time of ['13:00:00', '16:59:59']) assert.deepEqual(await standbyTask(at(time)), { mode: 'retry', date });
+  for (const time of ['12:59:59', '17:00:00']) assert.equal(await standbyTask(at(time)), null);
   assert.equal(await standbyTask(at('16:58:04', '2026-11-29')), null);
-  await assert.rejects(waitForCollection(date, 'retry', () => at('14:59:59'), never), /尚未進入/);
+  await assert.rejects(waitForCollection(date, 'retry', () => at('12:59:59'), never), /尚未進入/);
   await waitForCollection(date, 'retry', () => at('00:02:00', '2026-12-01'), never);
 });
 
@@ -366,4 +431,46 @@ test('收盤備援從 17 時起檢查，跨月及休市追前一交易日，包�
   assert.equal(await check('2026-12-01', 5), null);
   assert.equal(await check(date, 23), null);
   assert.equal(await check('2026-12-26', 18), '2026-12-24');
+});
+
+test('工作流程排程、fetch-depth、check-paths 與 standby 防護設定一致', async () => {
+  const loadWorkflow = async name => parseYaml(await readFile(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'));
+
+  const daily = await loadWorkflow('daily-price-tracking.yml');
+  assert.deepEqual(
+    daily.on.schedule.map(entry => entry.cron),
+    ['0 7 * * 1-5', '20 7 * * 1-5', '15 9 * * 1-5', '0 17 * * 1-5', '45 17 * * 1-5']
+  );
+  assert.ok(daily.jobs.record.if.includes("'15 9 * * 1-5'"));
+  assert.ok(daily.jobs.audit.if.includes("'15 9 * * 1-5'"));
+  const dailyCheckout = daily.jobs.record.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(dailyCheckout.with['fetch-depth'], 20);
+  const collectStep = daily.jobs.record.steps.find(step => step.id === 'collect');
+  for (const cron of ['0 7 * * 1-5', '20 7 * * 1-5', '0 17 * * 1-5', '45 17 * * 1-5']) {
+    assert.ok(collectStep.run.includes(cron), `collect case 須包含 ${cron}`);
+  }
+  const checkPathsStep = daily.jobs.record.steps.find(step => step.run?.includes('check-paths'));
+  assert.match(checkPathsStep.if, /steps\.collect\.outcome == 'success'/);
+  assert.ok(!checkPathsStep.if.includes('!cancelled()'));
+
+  const recovery = await loadWorkflow('premarket-recovery.yml');
+  assert.deepEqual(
+    recovery.on.schedule.map(entry => entry.cron),
+    ['43 0-6 * * 1-6', '43 22-23 * * 0-4', '23 12-21 * * 1-5', '11,41 7-8 * * 1-5']
+  );
+  assert.match(recovery.jobs.standby.if, /github\.event_name != 'workflow_run'/);
+  assert.equal(recovery.jobs.check.permissions.actions, 'read');
+  assert.ok(recovery.jobs.check.steps.some(step => step.id === 'dedup'));
+
+  const incidents = await loadWorkflow('tracking-incidents.yml');
+  const incidentsCheckout = incidents.jobs.audit.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(incidentsCheckout.with['fetch-depth'], 20);
+
+  const ci = await loadWorkflow('ci.yml');
+  assert.deepEqual(ci.on.push['paths-ignore'], ['data/**']);
+  assert.deepEqual(ci.on.pull_request['paths-ignore'], ['data/**']);
+  const ciRuns = ci.jobs.verify.steps.map(step => step.run).filter(Boolean).join('\n');
+  for (const cmd of ['npm ci', 'npm test', 'npm run typecheck', 'npm run build:css && git diff --exit-code assets/workstation.css']) {
+    assert.ok(ciRuns.includes(cmd), `ci.yml 須包含 ${cmd}`);
+  }
 });

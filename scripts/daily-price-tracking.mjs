@@ -1,8 +1,8 @@
 import { isPremarketHour, onTimeForecast, premarketStartHour } from '../shared/premarket.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { appendFile, writeFile } from 'node:fs/promises';
+import { appendFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { barsThrough, readStart, activationDate, activationFile } from './taiex.mjs';
+import { barsThrough, readStart } from './taiex.mjs';
 import { firstPathDate, pathCalendar, matchesDaily } from '../shared/five-day.js';
 import { forecastGaps, readEdition, saveEdition } from './published-paths.mjs';
 import { direction } from '../shared/daily-model.js';
@@ -137,10 +137,13 @@ async function officialCloses(date, targets, preferLatest, allowFinMind, persist
 
 // 依 runner 實際啟動的台灣時間決定要等哪個交易時段。
 const closeStartHour = 17;
-const standbyHours = { forecast: premarketStartHour, retry: closeStartHour };
+const standbyWindows = {
+  forecast: { start: 3, target: premarketStartHour },
+  retry: { start: 13, target: closeStartHour }
+};
 
 export async function standbyTask(now) {
-  const slot = Object.entries(standbyHours).find(([, hour]) => now.hour >= hour - 2 && now.hour < hour);
+  const slot = Object.entries(standbyWindows).find(([, { start, target }]) => now.hour >= start && now.hour < target);
   if (!slot || !await isTradingDate(now.date)) return null;
   const [mode] = slot;
   return { date: now.date, mode };
@@ -148,14 +151,15 @@ export async function standbyTask(now) {
 
 export async function waitForCollection(date, mode, clock = taipeiClock, delay = sleep) {
   const now = clock();
-  if (!Object.hasOwn(standbyHours, mode) || !validDate(date) || date > now.date ||
+  if (!Object.hasOwn(standbyWindows, mode) || !validDate(date) || date > now.date ||
       (mode === 'forecast' && now.date !== date) || !await isTradingDate(date)) {
     throw new Error(`無法為 ${date} 待命：${now.timestamp}`);
   }
-  const time = String(standbyHours[mode]).padStart(2, '0') + ':00';
+  const { start, target: targetHour } = standbyWindows[mode];
+  if (date === now.date && now.hour < start) throw new Error(`尚未進入 ${date} 的待命時段`);
+  const time = String(targetHour).padStart(2, '0') + ':00';
   const target = Date.parse(`${date}T${time}:00+08:00`);
   const remaining = target - Date.parse(now.iso);
-  if (remaining > 2 * 60 * 60 * 1000) throw new Error(`尚未進入 ${date} 的待命時段`);
   if (remaining > 0) {
     await summary(`台灣時間 ${now.timestamp} 開始待命，目標為 ${date} ${time}。`);
     await delay(remaining);
@@ -318,11 +322,14 @@ export async function checkCloses(records, dates, start = indexStart) {
 }
 
 // 排程延遲跨午夜時，各主排程仍屬於最近一次已到期的台灣排程。
+const scheduleSlots = {
+  '0 7 * * 1-5': '07:00', '20 7 * * 1-5': '07:20', '15 9 * * 1-5': '09:15',
+  '0 17 * * 1-5': '17:00', '45 17 * * 1-5': '17:45',
+  '0 7 * * *': '07:00', '20 7 * * *': '07:20', '15 9 * * *': '09:15',
+  '0 17 * * *': '17:00', '45 17 * * *': '17:45'
+};
 export function closeScheduleDate(now, schedule) {
-  const slot = {
-    '0 7 * * *': '07:00', '20 7 * * *': '07:20', '15 9 * * *': '09:15',
-    '0 17 * * *': '17:00', '45 17 * * *': '17:45'
-  }[schedule];
+  const slot = scheduleSlots[schedule];
   return slot && now.timestamp.slice(11, 16) < slot ? shiftDate(now.date, -1) : now.date;
 }
 
@@ -358,15 +365,6 @@ async function main(mode, requestedDate, option) {
     if (gaps.daily.length || gaps.paths.length) throw new Error(`單日缺漏：${gaps.daily.map(trackingLabel).join('、') || '無'}。五日缺漏：${gaps.paths.map(trackingLabel).join('、') || '無'}。`);
     await summary(`${requestedDate} 核對通過：${targets.length} 個標的、${targets.length * 5} 個目標價，第 1 天與正式 CSV 的價格、方向、版本一致。`);
     return;
-  }
-  if (mode === 'activate-index') {
-    if (recordedIndexStart) return;
-    const now = taipeiClock();
-    // 首次盤前排程即使延遲啟動，仍從該次應交付日計算。
-    const scheduled = ['0 7 * * *', '20 7 * * *'].includes(process.env.ACTION_SCHEDULE);
-    const start = await activationDate(now.date, scheduled ? 7 : now.hour);
-    await writeFile(activationFile, JSON.stringify({ startDate: start }, null, 2) + '\n', { flag: 'wx' });
-    return summary('大盤盤前準時率自 ' + start + ' 起算。');
   }
   if (!['forecast', 'close', 'retry', 'verify', 'audit', 'check-close'].includes(mode)) throw new Error('Use forecast, close, retry, check-close, verify or audit');
   const now = taipeiClock();
@@ -409,6 +407,10 @@ async function main(mode, requestedDate, option) {
   } else if (mode === 'close') {
     await runClose(records, date, now.date, date < now.date);
     await records.save();
+    if (option === '--defer-check' && process.env.GITHUB_OUTPUT) {
+      await appendFile(process.env.GITHUB_OUTPUT, `retry_date=${date}\nretry_scope=\n`);
+      return;
+    }
     return checkCloses(records, [{ date, pendingOnly: false }]);
   } else {
     const dates = await retryDates(date, !requestedDate);

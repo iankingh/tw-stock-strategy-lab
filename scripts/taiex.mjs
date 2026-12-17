@@ -1,4 +1,4 @@
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isTradingDate, shiftDate, taipeiClock } from './price-tracking-market.mjs';
 
@@ -48,8 +48,12 @@ export async function updateArchive(start, end, persist = true) {
   if (!persist) return bars;
   const tmp = new URL('taiex.json.tmp', archive);
   const rows = bars.map(bar => JSON.stringify(bar)).join(',\n');
-  await writeFile(tmp, '[\n' + rows + '\n]\n');
-  await rename(tmp, archive);
+  try {
+    await writeFile(tmp, '[\n' + rows + '\n]\n');
+    await rename(tmp, archive);
+  } finally {
+    await rm(tmp, { force: true });
+  }
   return bars;
 }
 

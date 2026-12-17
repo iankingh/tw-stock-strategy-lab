@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { trackingName } from './price-tracking-market.mjs';
 import { formatJSONToCSV, normalizeRecord, parseCSVToJSON } from '../shared/data-parser.js';
@@ -50,9 +50,14 @@ export class MonthlyRecords {
     await mkdir(this.directory, { recursive: true });
     for (const month of this.changed) {
       const filename = join(this.directory, `${month}.csv`);
+      const tmp = `${filename}.tmp`;
       const sorted = [...this.months.get(month).entries()].sort(([a], [b]) => a.localeCompare(b));
-      await writeFile(filename + '.tmp', formatJSONToCSV(sorted.map(([, row]) => row), month));
-      await rename(`${filename}.tmp`, filename);
+      try {
+        await writeFile(tmp, formatJSONToCSV(sorted.map(([, row]) => row), month));
+        await rename(tmp, filename);
+      } finally {
+        await rm(tmp, { force: true });
+      }
     }
     this.changed.clear();
   }
