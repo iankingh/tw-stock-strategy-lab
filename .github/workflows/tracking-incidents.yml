@@ -27,9 +27,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           package-manager-cache: false
       - name: 比對應執行排程、Actions 結果與行情 CSV
         id: inspect

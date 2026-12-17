@@ -43,7 +43,7 @@ python3 -m http.server 8000
 
 接著開啟 [http://localhost:8000/](http://localhost:8000/)（亦可用 GitHub **Code → Download ZIP** 下載後啟動）。
 
-若修改了 `index.html` 或 `workstation.js` 的 Tailwind 樣式類別，請以 Node.js 24+ 重新編譯 CSS 並一併提交：
+若修改了 `index.html` 或 `workstation.js` 的 Tailwind 樣式類別，請以 Node.js 26+ 重新編譯 CSS 並一併提交：
 
 ```sh
 npm ci

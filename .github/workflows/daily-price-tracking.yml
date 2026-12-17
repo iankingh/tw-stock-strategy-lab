@@ -54,9 +54,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           package-manager-cache: false
       - name: 取得並記錄價格
         id: collect
@@ -121,9 +121,9 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           package-manager-cache: false
       - name: 檢查每月 CSV
         env:

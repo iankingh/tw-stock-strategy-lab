@@ -8,6 +8,9 @@
     "build:css": "tailwindcss --content ./index.html,./workstation.js,./shared/**/*.js --minify --output ./assets/workstation.css"
   },
   "devDependencies": {
-    "tailwindcss": "3.4.17"
+    "tailwindcss": "3.4.19"
+  },
+  "engines": {
+    "node": "^26.0.0"
   }
 }
