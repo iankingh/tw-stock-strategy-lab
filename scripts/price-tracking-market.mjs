@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import retiredStocks from '../data/retired-tracked-stocks.json' with { type: 'json' };
 import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
-import { activeTrackedCodesForDate, resolveTrackingConfig } from '../shared/tracked-stocks.js';
+import { resolveTrackingConfig } from '../shared/tracked-stocks.js';
 
 const trackedJsonUrl = new URL('../data/tracked-stocks.json', import.meta.url);
 const trackedCsvUrl = new URL('../data/tracked-stocks.csv', import.meta.url);
@@ -26,17 +26,20 @@ export async function loadTrackedStocksConfig({ jsonFile = trackedJsonUrl, csvFi
 
 export const trackedStocksConfig = { ...await loadTrackedStocksConfig(), retiredStocks };
 export const trackedStocks = trackedStocksConfig.stocks;
-// 相容 research/ 封存六檔歷史回測腳本（2026-11-26 初始六檔基準清單）
-export const symbols = activeTrackedCodesForDate(trackedStocksConfig, '2026-11-26', null);
 
 const stockNames = parseStockNamesPayload(await readOptionalText(new URL('../data/tw-stock-names.json', import.meta.url)));
 
+function trackingMeta(code) {
+  const { stocks, retiredStocks } = trackedStocksConfig;
+  return resolveStockMeta(code, { presets: [...stocks, ...retiredStocks], dynamicDict: stockNames });
+}
+
 export function trackingMarket(code) {
-  return resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames }).market || '';
+  return trackingMeta(code).market || '';
 }
 
 export function trackingName(code) {
-  const { name } = resolveStockMeta(code, { presets: [...trackedStocks, ...retiredStocks], dynamicDict: stockNames });
+  const { name } = trackingMeta(code);
   return name !== code ? name : null;
 }
 

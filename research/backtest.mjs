@@ -1,14 +1,10 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import * as scenario from '../shared/forecast-model.js';
-import { symbols } from '../scripts/price-tracking-market.mjs';
+import { outputBacktest, readHistory, symbols } from './study.mjs';
 import { direction, directions, features, predictDaily } from '../shared/daily-model.js';
 import { train } from './train.mjs';
 
-const text = await readFile(new URL('history.csv', import.meta.url), 'utf8');
-const [header, ...lines] = text.trimEnd().split(/\r?\n/);
-if (header !== ['date', ...symbols].join(',')) throw new Error('Unexpected history header');
-const dates = lines.map(line => line.split(','));
+const { text, rows: dates } = await readHistory();
 if (dates[0][0] !== '2023-01-03' || dates.at(-1)[0] !== '2026-11-17') throw new Error('Unexpected study period');
 for (const [i, [date, ...values]] of dates.entries()) {
   if ((i && date <= dates[i - 1][0]) || values.length !== symbols.length ||
@@ -119,10 +115,4 @@ for (const [period, comp] of [['validation', validation], ['holdout', holdout]])
 report.push('## 資料與重現', '', `共 ${dates.length} 個市場交易日。資料 SHA-256 為 \`${digest}\`。訓練期各檔有效／缺資料／特徵暖身筆數如下。\n`,
   ...symbols.map(stock => { const { rows, missing, warmup } = samples[stock].train; return `- ${stock}　${rows.length}／${missing}／${warmup}`; }),
   '', '執行 `node research/backtest.mjs` 可用封存行情重算報告。`node research/backtest.mjs --write` 同時輸出報告與盤前模型參數。更新來源快照使用 `node research/download-history.mjs`。', '');
-const markdown = report.join('\n');
-if (process.argv.includes('--write')) {
-  await writeFile(new URL('parameters/daily-model-parameters.json', import.meta.url), JSON.stringify(deployment, null, 2) + '\n');
-  await writeFile(new URL('results.md', import.meta.url), markdown);
-} else {
-  process.stdout.write(markdown);
-}
+await outputBacktest('results.md', report.join('\n'), 'daily-model-parameters.json', deployment);

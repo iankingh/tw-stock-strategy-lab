@@ -4,21 +4,23 @@
 
 ## 開發與檢查指令
 
-使用 Node.js 26+，在專案根目錄執行：
+使用 Node.js 26.x，在專案根目錄執行：
 
 ```sh
 npm ci
-node --test
+npm test
 npm run build:css
-tsc -p jsconfig.json
+npm run typecheck
 python3 -m http.server 8000
 ```
 
 - 首次執行測試或鎖定檔更新後，先用 `npm ci` 安裝開發依賴。排程測試使用 `yaml` 讀取實際的備援工作流程設定。
-- `node --test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
+- `npm test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
 - `npm run build:css`：修改 `index.html` 或 `workstation.js` 的 Tailwind 類別後重建 `assets/workstation.css`。
-- `tsc -p jsconfig.json`：檢查 `shared/` 共用模組 JSDoc 型別（需本機安裝 TypeScript CLI）。
+- `npm run typecheck`：檢查 `shared/` 共用模組 JSDoc 型別（使用專案內的 TypeScript）。
 - 本機開啟 [http://localhost:8000/](http://localhost:8000/) 以桌面與手機視窗核對大盤與個股切換、44 日走勢、日期選取與匯出。
+
+[程式碼驗證 CI](../.github/workflows/ci.yml) 在推送或建立、更新 PR 時執行測試、型別檢查和 CSS 比對。僅變更每日發布檔、異常月報與稽核進度或 `data/taiex.json` 時會略過。正式追蹤清單、個股預設值與歷史追蹤期間的變更仍會觸發驗證。
 
 ### 實盤績效與歷史回測
 
@@ -30,7 +32,7 @@ node research/five-day-backtest.mjs
 ```
 
 - `live-performance.mjs` 依每月 CSV 統計大盤與個股的盤前準時率、已配對誤差與方向命中率。
-- `research/` 三支回測腳本讀寫 [research/parameters/](../research/parameters/) 內的歷史研究參數（`backtest.mjs` 與 `five-day-backtest.mjs` 加上 `--write` 才寫檔）。
+- 三支回測預設只在終端機顯示報告。加上 `--write` 才會更新對應的[研究參數](../research/parameters/)和[報告](../research/reports/)。五日回測讀取已保存的個股與大盤參數，更新順序見[歷史研究指南](../research/README.md)。
 
 ## 每日排程時序（台灣時間）
 

@@ -3,6 +3,7 @@
 - [本機啟動與部署](../README.md#快速啟動與部署)說明如何啟動靜態網站與設定 GitHub Pages。
 - [功能與權限](#功能與權限)列出訪客、維護者和排程各自能執行的操作。
 - [模型與發布格式](forecast.md)說明預測規則、盤前 CSV 和五日路徑。
+- [歷史研究指南](../research/README.md)列出回測輸入、報告、參數與更新順序。
 - [頁面與 API 對照](architecture/api-catalog.md)可依首頁操作或 API 代號查找程式入口。
 - [資料來源與外部依賴](architecture/external-services.md)記錄行情、參考訊號和稽核服務的呼叫方式及備援。
 - [驗收清單](verification/workstation.md)依改動範圍列出測試、人工驗收及留存證據的方式。

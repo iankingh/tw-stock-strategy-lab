@@ -1,18 +1,15 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { symbols } from '../scripts/price-tracking-market.mjs';
-import { loadArchive } from '../scripts/taiex.mjs';
+import { outputBacktest, readHistory, symbols } from './study.mjs';
+import bars from '../data/taiex.json' with { type: 'json' };
 import { features, direction, predictClose } from '../shared/daily-model.js';
 import { train } from './train.mjs';
 import stocks from './parameters/daily-model-parameters.json' with { type: 'json' };
 import index from './parameters/taiex-model-parameters.json' with { type: 'json' };
 
-const history = (await readFile(new URL('history.csv', import.meta.url), 'utf8')).trim().split(/\r?\n/);
-if (history.shift() !== ['date', ...symbols].join(',')) throw new Error('行情表頭異常');
-const rows = history.map(line => line.split(','));
+const { rows } = await readHistory();
 const dates = rows.map(row => row[0]);
 if (dates.at(-1) !== '2026-11-17') throw new Error('行情期間異常');
-const archive = new Map((await loadArchive()).map(bar => [bar.date, bar.close]));
+const archive = new Map(bars.map(bar => [bar.date, bar.close]));
 const instruments = [...symbols, 'TAIEX'];
 const series = Object.fromEntries(symbols.map((id, i) => [id, rows.map(row => Number(row[i + 1]))]));
 series.TAIEX = dates.map(date => archive.get(date));
@@ -79,8 +76,4 @@ for (let h = 1; h <= 5; h++) {
 }
 const version = 'five-day-v1-' + createHash('sha256').update(JSON.stringify([stocks.version,index.version,models])).digest('hex').slice(0,10);
 report.splice(2, 0, '部署版本 `' + version + '`。', '');
-const markdown = report.join('\n') + '\n';
-if (process.argv.includes('--write')) {
-  await writeFile(new URL('parameters/five-day-parameters.json', import.meta.url), JSON.stringify({ version, models }, null, 2) + '\n');
-  await writeFile(new URL('five-day-results.md', import.meta.url), markdown);
-} else process.stdout.write(markdown);
+await outputBacktest('five-day-results.md', report.join('\n') + '\n', 'five-day-parameters.json', { version, models });

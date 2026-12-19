@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,11 +8,16 @@ import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
 import { onTimeForecast, runForecast, runClose, retryDates, checkCloses, closeScheduleDate, recoveryTask, standbyTask, waitForCollection, trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { findPremarketRecord } from '../shared/premarket.js';
 import { taipeiClock } from '../shared/trading-calendar.js';
-import { datedTWSEPrices } from '../scripts/price-tracking-market.mjs';
+import { datedTWSEPrices, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
+import tracking from './fixtures/tracking.json' with { type: 'json' };
+import { readHistory } from '../research/study.mjs';
 import { livePerformance } from '../scripts/live-performance.mjs';
 import { defaultMAPeriod, forecastClosePath, version as forecastVersion } from '../shared/forecast-model.js';
 
-const symbols = trackingSymbols('2026-11-26', null);
+const symbols = trackingSymbols('2026-11-26', null, tracking);
+beforeEach(t => {
+  for (const [key, value] of Object.entries(tracking)) t.mock.property(trackedStocksConfig, key, value);
+});
 
 async function tempRecords(t) {
   const dir = await mkdtemp(join(tmpdir(), 'stock-tracking-'));
@@ -71,14 +76,14 @@ test('正式預測採用截至昨收的日 K，補跑不覆寫，逾時與資料
   const clock = time => taipeiClock(new Date(`${day}T${time}+08:00`));
   const early = clock('06:27:24');
   const late = clock('09:00:00');
-  const input = (await readFile(new URL('../research/history.csv', import.meta.url), 'utf8')).trim().split('\n').slice(1);
+  const { rows: input } = await readHistory();
   let staleStock = '2312';
   let fetches = 0;
   t.mock.method(globalThis, 'fetch', async url => {
     fetches++;
     assert.equal(url.searchParams.get('end_date'), '2026-11-16');
     const stock = url.searchParams.get('data_id');
-    const data = input.map(line => line.split(',')).filter(([date]) => date <= (stock === staleStock ? '2026-11-13' : '2026-11-16')).slice(-24)
+    const data = input.filter(([date]) => date <= (stock === staleStock ? '2026-11-13' : '2026-11-16')).slice(-24)
       .map(row => ({ date: row[0], stock_id: stock, close: row[1 + symbols.indexOf(stock)] }));
     return Response.json({ msg: 'success', data });
   });
@@ -95,7 +100,7 @@ test('正式預測採用截至昨收的日 K，補跑不覆寫，逾時與資料
   const disk = new MonthlyRecords(records.directory);
   assert.equal(await disk.get(day, '2312'), undefined);
   const first = await disk.get(day, '2330');
-  const expected2330Closes = input.map(line => line.split(',')).filter(([date]) => date <= '2026-11-16').slice(-21).map(row => Number(row[1 + symbols.indexOf('2330')]));
+  const expected2330Closes = input.filter(([date]) => date <= '2026-11-16').slice(-21).map(row => Number(row[1 + symbols.indexOf('2330')]));
   assert.equal(first.previous_close, 2215);
   assert.equal(first.forecast_close, forecastClosePath(expected2330Closes, 1, defaultMAPeriod)[0]);
   assert.equal(first.model_version, forecastVersion);
@@ -467,8 +472,9 @@ test('工作流程排程、fetch-depth、check-paths 與 standby 防護設定一
   assert.equal(incidentsCheckout.with['fetch-depth'], 20);
 
   const ci = await loadWorkflow('ci.yml');
-  assert.deepEqual(ci.on.push['paths-ignore'], ['data/**']);
-  assert.deepEqual(ci.on.pull_request['paths-ignore'], ['data/**']);
+  const generated = ['data/daily-price-tracking/**', 'data/tracking-incidents/**', 'data/taiex.json'];
+  assert.deepEqual(ci.on.push['paths-ignore'], generated);
+  assert.deepEqual(ci.on.pull_request['paths-ignore'], generated);
   const ciRuns = ci.jobs.verify.steps.map(step => step.run).filter(Boolean).join('\n');
   for (const cmd of ['npm ci', 'npm test', 'npm run typecheck', 'npm run build:css && git diff --exit-code assets/workstation.css']) {
     assert.ok(ciRuns.includes(cmd), `ci.yml 須包含 ${cmd}`);

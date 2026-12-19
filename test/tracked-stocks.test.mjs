@@ -26,7 +26,9 @@ import {
   searchStockSuggestions
 } from '../shared/stock-dict.js';
 import { buildStockNamesPayload, syncStockNames } from '../scripts/sync-stock-names.mjs';
-import { latestTPExPrices, loadTrackedStocksConfig, symbols, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
+import { latestTPExPrices, loadTrackedStocksConfig, trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
+import tracking from './fixtures/tracking.json' with { type: 'json' };
+import defaults from '../data/stock-defaults.json' with { type: 'json' };
 import { trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { Journal, auditDay, recordedReason } from '../scripts/tracking-incidents.mjs';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
@@ -37,24 +39,43 @@ import { livePerformance } from '../scripts/live-performance.mjs';
 test('集中式 data/tracked-stocks.json 與 DEFAULT_TRACKED_STOCKS 對齊，且共用模組不含 node:fs', async () => {
   const trackedRaw = await readFile(new URL('../data/tracked-stocks.json', import.meta.url), 'utf8');
   const jsonData = JSON.parse(trackedRaw);
-  assert.deepEqual(jsonData, [
-    { code: '2330', name: '台積電' },
-    { code: '3231', name: '緯創' },
-    { code: '3481', name: '群創' }
-  ]);
+  assert.ok(Array.isArray(jsonData));
+  for (const item of jsonData) {
+    assert.deepEqual(Object.keys(item).sort(), ['code', 'name']);
+    assert.equal(typeof item.code, 'string');
+    assert.ok(item.code && item.code === normalizeStockCode(item.code) && item.code !== 'TAIEX');
+    assert.ok(typeof item.name === 'string' && item.name.trim());
+  }
+  assert.equal(new Set(jsonData.map(item => item.code)).size, jsonData.length);
   assert.deepEqual(parseTrackedStocksText(trackedRaw), DEFAULT_TRACKED_STOCKS);
-  assert.deepEqual(trackingSymbols('2026-12-02'), ['2312', '2317', '2330', '2603', '3231', '3481', 'TAIEX']);
-  assert.deepEqual(trackingSymbols('2026-12-03'), ['2330', '3231', '3481', 'TAIEX']);
-  const performance = await livePerformance({ get: async () => undefined }, '2026-12-02', '2026-12-03');
-  assert.equal(performance.expected, 9);
   assert.deepEqual(parseTrackedStocksText(serializeTrackedStocksCSV(jsonData)), DEFAULT_TRACKED_STOCKS);
-  assert.deepEqual(trackedStocksConfig.stocks, DEFAULT_TRACKED_STOCKS);
+  for (const [code, preset] of Object.entries(defaults)) {
+    const entry = normalizeStockEntry(code);
+    if (preset.enName) assert.equal(entry.enName, preset.enName);
+    if (preset.basePrice != null) assert.equal(entry.basePrice, Number(preset.basePrice));
+  }
+  for (const item of trackedStocksConfig.stocks) {
+    if (item.enabled) assert.ok(item.startDate, item.code + ' 缺少排程啟用日');
+  }
+  for (const item of trackedStocksConfig.retiredStocks) {
+    const entry = normalizeStockEntry(item);
+    assert.ok(entry.startDate && entry.endDate, entry.code + ' 缺少歷史追蹤期間');
+  }
   assert.deepEqual(DEFAULT_TAIEX_CONFIG.startDate, '2026-11-27');
 
   for (const rel of ['../shared/tracked-stocks.js', '../shared/stock-dict.js']) {
     const src = await readFile(new URL(rel, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /node:fs|from\s+['"]fs/);
   }
+});
+
+test('停止追蹤的標的仍計入最後追蹤日的績效', async () => {
+  const targets = date => trackingSymbols(date, tracking.taiex.startDate, tracking);
+  assert.deepEqual(targets('2026-12-02'), ['2312', '2317', '2330', '2603', '3231', '3481', 'TAIEX']);
+  assert.deepEqual(targets('2026-12-03'), ['2330', '3231', '3481', 'TAIEX']);
+  const performance = await livePerformance({ get: async () => undefined }, '2026-12-02', '2026-12-03',
+    date => activeTrackedCodesForDate(tracking, date, null));
+  assert.equal(performance.expected, 9);
 });
 
 test('normalizeStockEntry 正規化代號、內建名稱補齊、啟用狀態與選填日期／價格', () => {
@@ -89,11 +110,6 @@ test('normalizeStockEntry 正規化代號、內建名稱補齊、啟用狀態與
     peakPrice: null,
     dipPrice: null
   });
-
-  const tsmcPreset = normalizeStockEntry('2330');
-  assert.equal(tsmcPreset.name, '台積電');
-  assert.equal(tsmcPreset.enName, 'TSMC');
-  assert.equal(tsmcPreset.basePrice, 960);
 
   assert.throws(() => normalizeStockEntry({ code: 'INVALID' }), /無效的股票代號/);
   assert.throws(() => normalizeStockEntry({ code: '2330', startDate: '2026-02-30' }), /無效的啟用日期/);
@@ -137,7 +153,7 @@ test('activeTrackedCodesForDate、auditDay 與 livePerformance 遵守新增標�
   const customConfig = parseTrackedStocksConfig({
     taiex: { code: 'TAIEX', startDate: '2026-11-27', enabled: true },
     stocks: [
-      ...[...DEFAULT_TRACKED_STOCKS, ...trackedStocksConfig.retiredStocks].sort((a, b) => a.code.localeCompare(b.code)),
+      ...[...tracking.stocks, ...tracking.retiredStocks].sort((a, b) => a.code.localeCompare(b.code)),
       { code: '2454', name: '聯發科', startDate: '2026-12-01', enabled: true },
       { code: '2609', name: '陽明', startDate: '2026-11-26', enabled: false }
     ]
@@ -287,7 +303,7 @@ test('stock-dict 涵蓋熱門權值與 ETF、FinMind 轉板去重、名稱合併
 
   const resolvedCustom = resolveStockMeta('2330', {
     customNames: { '2330': '台積電(自訂)' },
-    presets: DEFAULT_TRACKED_STOCKS,
+    presets: tracking.stocks,
     dynamicDict: finMindDict
   });
   assert.equal(resolvedCustom.name, '台積電(自訂)');
@@ -308,7 +324,7 @@ test('stock-dict 涵蓋熱門權值與 ETF、FinMind 轉板去重、名稱合併
   assert.equal(unknown.isKnown, false);
 
   // searchStockSuggestions 支援中文股名、部分代號與複合輸入
-  const byName = searchStockSuggestions('台積', { presets: DEFAULT_TRACKED_STOCKS, limit: 5 });
+  const byName = searchStockSuggestions('台積', { presets: tracking.stocks, limit: 5 });
   assert.equal(byName[0]?.code, '2330');
   assert.equal(byName[0]?.name, '台積電');
 
@@ -412,20 +428,17 @@ test('證交所 OpenAPI 解析器（parseTwseStockDayAll、parseTwseCompanyInfo�
   assert.deepEqual(built.stocks['9958'], { name: '世紀鋼', sector: '鋼鐵工業', market: 'twse' });
 });
 
-test('相容研究回測 symbols 匯出、retiredStocks 保留防呆、中文缺漏日誌與上櫃 OpenAPI 收盤', async t => {
-  // 1. symbols 維持 2026-11-26 初始六檔，供 research/backtest.mjs 與 five-day-backtest.mjs 穩定執行
-  assert.deepEqual(symbols, ['2312', '2317', '2330', '2603', '3231', '3481']);
-
-  // 2. parseTrackedStocksConfig / serializeTrackedStocksJSON / resolveTrackingConfig 皆保留 retiredStocks
-  const roundTripped = parseTrackedStocksConfig(JSON.parse(serializeTrackedStocksJSON(trackedStocksConfig)));
+test('retiredStocks 保留防呆、中文缺漏日誌與上櫃 OpenAPI 收盤', async t => {
+  // parseTrackedStocksConfig / serializeTrackedStocksJSON / resolveTrackingConfig 皆保留 retiredStocks
+  const roundTripped = parseTrackedStocksConfig(JSON.parse(serializeTrackedStocksJSON(tracking)));
   assert.equal(roundTripped.retiredStocks?.length, 3);
   const withCsvOverride = resolveTrackingConfig(
-    serializeTrackedStocksJSON(trackedStocksConfig),
+    serializeTrackedStocksJSON(tracking),
     'code,name\n2330,台積電\n'
   );
   assert.equal(withCsvOverride.retiredStocks?.length, 3);
 
-  // 3. activeTrackedCodesForDate 傳入原始字串代號與 retiredStocks 混合時不拋錯
+  // activeTrackedCodesForDate 傳入原始字串代號與 retiredStocks 混合時不拋錯
   const rawMixedConfig = {
     version: 1,
     taiex: { ...DEFAULT_TAIEX_CONFIG, startDate: '2026-11-26' },
@@ -435,13 +448,13 @@ test('相容研究回測 symbols 匯出、retiredStocks 保留防呆、中文缺
   assert.deepEqual(activeTrackedCodesForDate(rawMixedConfig, '2026-12-02'), ['2317', '2330', '3481', 'TAIEX']);
   assert.deepEqual(activeTrackedCodesForDate(rawMixedConfig, '2026-12-03'), ['2330', '3481', 'TAIEX']);
 
-  // 4. recordedReason 支援含中文名稱的缺漏標的日誌格式
+  // recordedReason 支援含中文名稱的缺漏標的日誌格式
   assert.equal(
     recordedReason('2026-12-03T09:15:10.000Z 缺漏標的：2330 台積電、00679B 元大美債20年。'),
     '缺漏標的：2330 台積電、00679B 元大美債20年。'
   );
 
-  // 5. latestTPExPrices 正確解析櫃買 OpenAPI 民國日期與上櫃／債券 ETF 收盤價
+  // latestTPExPrices 正確解析櫃買 OpenAPI 民國日期與上櫃／債券 ETF 收盤價
   t.mock.method(globalThis, 'fetch', async () => Response.json([
     { Date: '1151203', SecuritiesCompanyCode: '00679B', CompanyName: '元大美債20年', Close: '29.85' },
     { Date: '1151203', SecuritiesCompanyCode: '6488', CompanyName: '環球晶', Close: '420.50' },

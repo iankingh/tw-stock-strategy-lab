@@ -26,6 +26,7 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 | --- | --- | --- | --- |
 | `price-tracking-market.mjs` 的 `loadCalendar` | 證交所 `www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule` | 西元年首日、JSON 格式。 | 當共用日曆未涵蓋且無有效回應時，回報無法確認交易日。 |
 | `finMindPrices` 預測歷史行情與收盤備援 | FinMind `api.finmindtrade.com/api/v4/data` | `TaiwanStockPrice`、代號、起訖日。 | 涉及的標的列入缺漏，已取得項目依排程規則保存。 |
+| [研究行情下載](../../research/download-history.mjs) | FinMind `api.finmindtrade.com/api/v4/data` | 逐檔查詢[固定研究標的](../../research/inputs/symbols.json)的 `TaiwanStockPrice`，另以 `TaiwanStockTradingDate` 核對交易日。兩者都指定起訖日。 | 查詢或完整性檢查失敗時中止，保留原始封存行情。 |
 | `latestTWSEPrices` 上市個股收盤 | 證交所 `openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | 無查詢參數。 | 嘗試指定日報表。 |
 | `latestTPExPrices` 上櫃個股／債券 ETF 收盤 | 櫃買中心 `www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes` | 無查詢參數（僅針對判定為 `tpex` 市場之追蹤標的呼叫）。 | 嘗試證交所報表或於補抓時段改查 FinMind。 |
 | `datedTWSEPrices` 指定日收盤 | 證交所 `www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX` | 交易日、`ALLBUT0999`、JSON 格式。 | 需要時依序查個股月報與 FinMind。 |

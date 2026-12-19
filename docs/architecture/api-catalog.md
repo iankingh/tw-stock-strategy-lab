@@ -2,6 +2,8 @@
 
 路由相對於網站根目錄。GitHub Pages 使用 `/tw-stock-strategy-lab/`，所以同源資料以相對路徑讀取。首頁直接存取靜態檔案與跨來源 API，主要呼叫端在 [workstation.js](../../workstation.js)，預設清單與欄位預設值亦於模組載入時由 [shared/tracked-stocks.js](../../shared/tracked-stocks.js) 讀取。
 
+`TRACKING-JSON` 和 `TRACKING-CSV` 提供工作站與排程的正式清單。[研究標的](../../research/inputs/symbols.json)僅供歷史回測及封存行情下載使用，首頁不會讀取。
+
 | 頁面 | 觸發動作 | API | 方法與路徑 | 程式入口 |
 | --- | --- | --- | --- | --- |
 | `/` 首頁 | 進入首頁（模組載入） | `STOCK-DEFAULTS` | `GET ./data/stock-defaults.json` | `shared/tracked-stocks.js` |

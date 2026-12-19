@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import { finMindPrices, symbols } from '../scripts/price-tracking-market.mjs';
+import { finMindPrices } from '../scripts/price-tracking-market.mjs';
+import { historyFile, symbols } from './study.mjs';
 
 const start = '2023-01-01';
 const end = '2026-11-17';
@@ -22,5 +23,5 @@ for (const [stock, prices] of byStock) {
   for (const date of prices.keys()) if (!sessions.has(date)) throw new Error(`Unexpected market date ${stock} ${date}`);
 }
 const rows = dates.map(date => [date, ...symbols.map(stock => byStock.get(stock).get(date) ?? '')].join(','));
-await writeFile(new URL('history.csv', import.meta.url), [['date', ...symbols].join(','), ...rows, ''].join('\n'));
+await writeFile(historyFile, [['date', ...symbols].join(','), ...rows, ''].join('\n'));
 console.log(`FinMind: ${dates.length} trading dates (${dates[0]} to ${dates.at(-1)})`);

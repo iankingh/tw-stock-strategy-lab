@@ -5,7 +5,7 @@
 
 追蹤台灣加權指數（`TAIEX`）與追蹤清單內個股的盤前收盤預估、漲跌方向與實際收盤，並提供互動式日 K、44 日葛蘭碧情境走勢、布林通道、MACD 與關鍵 K 線分析。[開啟線上工作站](https://iankingh.github.io/tw-stock-strategy-lab/)
 
-要新增或移除正式追蹤個股，請編輯 [data/tracked-stocks.json](data/tracked-stocks.json)。每筆只填 `code` 與 `name`，批次排程與網頁共用這份清單。若建立非空的 `data/tracked-stocks.csv`，兩者都優先採用 CSV 的個股設定。[清單欄位與 CSV 格式](docs/operations.md#自訂觀察清單與排程追蹤標的)
+調整正式追蹤個股時，請編輯 [data/tracked-stocks.json](data/tracked-stocks.json)。每筆只填 `code` 與 `name`。新增時在[個股預設資料](data/stock-defaults.json)設定啟用日，移除時把追蹤期間記入[歷史清單](data/retired-tracked-stocks.json)。若建立非空的 `data/tracked-stocks.csv`，排程與網頁都優先採用 CSV 的個股設定。[清單欄位與 CSV 格式](docs/operations.md#自訂觀察清單與排程追蹤標的)
 
 > **本工具僅供技術分析教學與研究參考。模擬結果不代表實際未來走勢，也不構成投資建議。**
 
@@ -24,9 +24,13 @@ tw-stock-strategy-lab/
 ├── agents/                     # 工作站、模型發布與文件驗收角色
 ├── skills/                     # 可重用的工作站驗收流程
 ├── docs/                       # 模型、維運、架構、決策與驗收文件
-├── research/                   # 歷史封存行情、回測腳本、研究報告與 parameters/
+├── research/                   # 回測指令與研究指南
+│   ├── inputs/                 # 封存行情與固定六檔研究清單
+│   ├── parameters/             # 歷史研究參數
+│   ├── reports/                # 個股、大盤與五日回測報告
+│   └── experiments/            # 歷史試算紀錄
 ├── test/                       # Node.js 單元測試
-└── .github/workflows/          # 每日行情、備援與異常稽核 GitHub Actions
+└── .github/workflows/          # 程式碼驗證、每日行情、備援與異常稽核
 ```
 
 ## 快速啟動與部署
@@ -43,7 +47,7 @@ python3 -m http.server 8000
 
 接著開啟 [http://localhost:8000/](http://localhost:8000/)（亦可用 GitHub **Code → Download ZIP** 下載後啟動）。
 
-若修改了 `index.html` 或 `workstation.js` 的 Tailwind 樣式類別，請以 Node.js 26+ 重新編譯 CSS 並一併提交：
+若修改了 `index.html` 或 `workstation.js` 的 Tailwind 樣式類別，請以 Node.js 26.x 重新編譯 CSS 並一併提交：
 
 ```sh
 npm ci
@@ -73,7 +77,7 @@ npm run build:css
 
 - **共用模型**：盤前排程與網頁圖表皆使用 `shared/forecast-model.js`（`workstation-ma20-v2`），僅以截至前一交易日收盤的最近 20 個交易日收盤價推算，依乖離率與均線斜率動態判斷漲跌。
 - **每日發布**：交易日台灣時間 `06:00`–`09:00` 前由 GitHub Actions 寫入單日預測至 `data/daily-price-tracking/YYYY-MM.csv`、五日路徑至 `data/daily-price-tracking/paths/YYYY-MM-DD.json`；收盤後 `17:00`／`17:45` 補齊實際收盤與 `data/taiex.json` 並觸發 GitHub Pages 更新。
-- **模型規則、檔案格式、排程時序、備援與排查指令**請見 [預測模型與發布格式](docs/forecast.md) 與 [排程、重現與排查](docs/operations.md)。歷史統計對照回測保留於 [research/](research/)（[個股回測](research/results.md) · [大盤回測](research/taiex-results.md) · [五日回測](research/five-day-results.md)）。
+- **模型規則、檔案格式、排程時序、備援與排查指令**請見 [預測模型與發布格式](docs/forecast.md) 與 [排程、重現與排查](docs/operations.md)。歷史統計對照回測見[研究指南](research/README.md)（[個股回測](research/reports/results.md) · [大盤回測](research/reports/taiex-results.md) · [五日回測](research/reports/five-day-results.md)）。
 
 ## 外部看盤參考
 

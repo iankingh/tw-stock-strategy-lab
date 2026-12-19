@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
 import { directions, direction, features, predictDaily } from '../shared/daily-model.js';
-import { loadArchive } from '../scripts/taiex.mjs';
+import { outputBacktest, readHistory } from './study.mjs';
+import archive from '../data/taiex.json' with { type: 'json' };
 import { train } from './train.mjs';
 
 const through = '2026-11-17';
-const bars = (await loadArchive()).filter(row => row.date >= '2023-01-01' && row.date <= through);
-const sessions = (await readFile(new URL('history.csv', import.meta.url), 'utf8')).trimEnd().split('\n').slice(1).map(line => line.slice(0, 10));
+const bars = archive.filter(row => row.date >= '2023-01-01' && row.date <= through);
+const sessions = (await readHistory()).rows.map(row => row[0]);
 if (sessions.at(-1) !== through || sessions.length !== bars.length ||
     bars.some((row, i) => row.date !== sessions[i] || !(row.close > 0))) throw new Error('大盤行情與封存交易日不一致');
 
@@ -71,6 +71,4 @@ for (const [period, result, title] of [['validation', validation, '2025 驗證�
   for (const m of directionMethods) report.push('| ' + [names[m], result[m].accuracy.toFixed(3) + '%', ...directions.map(d => result[m].classes[d].hits + '/' + result[m].classes[d].total)].join(' | ') + ' |');
   report.push('');
 }
-await writeFile(new URL('parameters/taiex-model-parameters.json', import.meta.url), JSON.stringify(params, null, 2) + '\n');
-await writeFile(new URL('taiex-results.md', import.meta.url), report.join('\n'));
-console.log(report.join('\n'));
+await outputBacktest('taiex-results.md', report.join('\n'), 'taiex-model-parameters.json', params);

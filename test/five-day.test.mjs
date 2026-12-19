@@ -1,4 +1,6 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+import tracking from './fixtures/tracking.json' with { type: 'json' };
+import { trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +16,10 @@ import { version as forecastVersion } from '../shared/forecast-model.js';
 
 const day = '2026-11-26';
 const clock = time => taipeiClock(new Date(day + 'T' + time + '+08:00'));
-const targets = trackingSymbols(day);
+const targets = trackingSymbols(day, day, tracking);
+beforeEach(t => {
+  for (const [key, value] of Object.entries(tracking)) t.mock.property(trackedStocksConfig, key, value);
+});
 const collect = async (_, ids) => ids.map(code => [code, {
   forecast_close: 100, previous_close: 100, forecast_direction: '漲', history_through: '2026-11-25',
   priceMethod: 'scenario', path_closes: [100, 99.5, 99, 98.5, 98], complete_window: true,

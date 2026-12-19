@@ -3,10 +3,14 @@ name: 程式碼驗證 CI
 on:
   push:
     paths-ignore:
-      - 'data/**'
+      - 'data/daily-price-tracking/**'
+      - 'data/tracking-incidents/**'
+      - 'data/taiex.json'
   pull_request:
     paths-ignore:
-      - 'data/**'
+      - 'data/daily-price-tracking/**'
+      - 'data/tracking-incidents/**'
+      - 'data/taiex.json'
 
 permissions:
   contents: read

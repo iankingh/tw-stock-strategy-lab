@@ -17,7 +17,7 @@ import { direction, isDirection } from '../shared/daily-model.js';
 import { findPremarketRecord } from '../shared/premarket.js';
 import { parseCSVToJSON } from '../shared/data-parser.js';
 import {
-  activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
+  activeTrackedCodesForDate, resolveTrackingConfig,
   normalizeStockEntry,
   parseTrackedStocksText,
   escapeCSVCell,
@@ -25,6 +25,7 @@ import {
   serializeTrackedStocksJSON
 } from '../shared/tracked-stocks.js';
 import * as stockDict from '../shared/stock-dict.js';
+import tracking from './fixtures/tracking.json' with { type: 'json' };
 import { exportStrategyScreenshot } from '../shared/screenshot-card.js';
 import {
   EXTERNAL_SIGNAL_LINKS,
@@ -99,7 +100,7 @@ function workstation(options = {}) {
     GRANVILLE_RULE_ORDER,
     direction, isDirection, findPremarketRecord,
     parseCSVToJSON,
-    activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS,
+    activeTrackedCodesForDate, resolveTrackingConfig, DEFAULT_TRACKED_STOCKS: tracking.stocks,
     normalizeStockEntry,
     parseTrackedStocksText,
     escapeCSVCell,
@@ -379,7 +380,7 @@ test('futureTradingDates 依盤前、盤後、休市日與全週期示範對齊�
 test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON 匯入匯出與重設預設', async () => {
   const storage = createMemoryStorage();
   const trackedConfig = JSON.stringify({
-    stocks: DEFAULT_TRACKED_STOCKS
+    stocks: tracking.stocks
   });
   const app = workstation({
     localStorage: storage,
@@ -434,7 +435,7 @@ test('觀察清單支援讀取設定檔、新增改名排序刪除、CSV/JSON �
   vm.runInContext('renderPresetButtons()', app.ctx);
   assert.match(app.document.getElementById('preset-buttons-container').innerHTML, /data-stock="TAIEX"[^>]*>大盤<\/button>/);
 
-  // 重設回預設清單（data/tracked-stocks.json 的 3 檔）
+  // 重設回測試清單的三檔個股
   vm.runInContext('resetWatchlistToDefault()', app.ctx);
   assert.equal(vm.runInContext('state.watchlist.length', app.ctx), 3);
   assert.equal(storage.getItem('tw_strategy_watchlist_v1'), null);

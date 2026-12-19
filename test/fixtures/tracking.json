@@ -1,0 +1,13 @@
+{
+  "taiex": { "code": "TAIEX", "enabled": true, "startDate": "2026-11-26" },
+  "stocks": [
+    { "code": "2330", "name": "台積電", "enName": "TSMC", "basePrice": 960, "startDate": "2026-11-26" },
+    { "code": "3231", "name": "緯創", "startDate": "2026-11-26" },
+    { "code": "3481", "name": "群創", "startDate": "2026-11-26" }
+  ],
+  "retiredStocks": [
+    { "code": "2312", "name": "金寶", "startDate": "2026-11-26", "endDate": "2026-12-02" },
+    { "code": "2317", "name": "鴻海", "startDate": "2026-11-26", "endDate": "2026-12-02" },
+    { "code": "2603", "name": "長榮", "startDate": "2026-11-26", "endDate": "2026-12-02" }
+  ]
+}

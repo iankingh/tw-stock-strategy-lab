@@ -1,6 +1,8 @@
 import { pathCalendar } from '../shared/five-day.js';
 import { saveEdition } from '../scripts/published-paths.mjs';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+import tracking from './fixtures/tracking.json' with { type: 'json' };
+import { trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +10,10 @@ import { join } from 'node:path';
 import { Journal, auditDay, auditFailure, recordedReason } from '../scripts/tracking-incidents.mjs';
 import { trackingSymbols } from '../scripts/daily-price-tracking.mjs';
 import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
+
+beforeEach(t => {
+  for (const [key, value] of Object.entries(tracking)) t.mock.property(trackedStocksConfig, key, value);
+});
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'tracking-audit-'));
