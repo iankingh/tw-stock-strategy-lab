@@ -16,7 +16,8 @@ python3 -m http.server 8000
 
 - 首次執行測試或鎖定檔更新後，先用 `npm ci` 安裝開發依賴。排程測試使用 `yaml` 讀取實際的備援工作流程設定。
 - `npm test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
-- `npm run build:css`：修改 `index.html` 或 `assets/js/workstation.js` 的 Tailwind 類別後重建 `assets/css/workstation.css`。
+- 單獨檢查[工作站模組](README.md#工作站模組)可執行 `node --test test/workstation.test.mjs test/workstation/*.test.mjs`。
+- 修改 `index.html`、`assets/js/**/*.js` 或 `shared/**/*.js` 的 Tailwind 類別後，用 `npm run build:css` 重建 `assets/css/workstation.css`。
 - `npm run typecheck`：檢查 `shared/` 共用模組 JSDoc 型別（使用專案內的 TypeScript）。
 - 本機開啟 [http://localhost:8000/](http://localhost:8000/) 以桌面與手機視窗核對大盤與個股切換、44 日走勢、日期選取與匯出。
 

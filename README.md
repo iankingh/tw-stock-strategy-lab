@@ -43,7 +43,7 @@ tw-stock-strategy-lab/
 ├── index.html                  # 工作站首頁（GitHub Pages 入口）
 ├── assets/
 │   ├── css/                    # 預編譯的工作站樣式
-│   ├── js/                     # 工作站入口、圖表與報表匯出
+│   ├── js/                     # 工作站入口與前端功能模組
 │   └── licenses/               # 第三方授權
 ├── shared/                     # 網頁與排程共用 ESM 模組（模型、日曆、CSV、指標）
 ├── scripts/                    # GitHub Actions 執行的排程、補抓、稽核與績效腳本
