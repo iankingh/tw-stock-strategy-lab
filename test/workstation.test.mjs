@@ -43,9 +43,28 @@ const {
   searchStockSuggestions
 } = stockDict;
 
-const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-const source = await readFile(new URL('../workstation.js', import.meta.url), 'utf8');
+const home = new URL('../index.html', import.meta.url);
+const html = await readFile(home, 'utf8');
+const entry = new URL('./assets/js/workstation.js', home);
+const source = await readFile(entry, 'utf8');
 const inline = source.replace(/^import .*?;$/gm, '');
+
+test('首頁能載入工作站樣式、入口與共用模組', async t => {
+  assert.match(html, /<link [^>]*href="\.\/assets\/css\/workstation\.css"/);
+  assert.ok((await readFile(new URL('./assets/css/workstation.css', home))).length > 0);
+  assert.match(html, /<script type="module" src="\.\/assets\/js\/workstation\.js"/);
+
+  // 其餘測試用 VM 注入依賴。這裡實際解析整個模組，確認搬移後的相對路徑。
+  const addEventListener = t.mock.fn();
+  if (Object.getOwnPropertyDescriptor(globalThis, 'localStorage')?.get) {
+    const storage = createMemoryStorage();
+    t.mock.getter(globalThis, 'localStorage', () => storage);
+  }
+  globalThis.window = { addEventListener };
+  t.after(() => { delete globalThis.window; });
+  await import(entry.href);
+  assert.ok(addEventListener.mock.calls.some(call => call.arguments[0] === 'DOMContentLoaded'));
+});
 
 function createMemoryStorage(seed = {}) {
   const map = new Map(Object.entries(seed));

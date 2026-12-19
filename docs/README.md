@@ -1,6 +1,7 @@
 # 文件入口
 
 - [本機啟動與部署](../README.md#快速啟動與部署)說明如何啟動靜態網站與設定 GitHub Pages。
+- [工作站操作指南](guides/workstation.md)說明選股、觀察清單、收盤核對、圖表操作和匯出。
 - [功能與權限](#功能與權限)列出訪客、維護者和排程各自能執行的操作。
 - [協作角色](#協作角色)說明工作分工與交付前的檢查項目。
 - [模型與發布格式](forecast.md)說明預測規則、盤前 CSV 和五日路徑。
@@ -26,6 +27,6 @@
 
 | 角色 | 工作範圍 | 交付前核對 |
 | --- | --- | --- |
-| 工作站維護 | 維護 `index.html`、`workstation.js`、圖表互動與個人清單 | 用手機和桌面檢查操作路徑，更新[頁面與 API 對照](architecture/api-catalog.md)。 |
+| 工作站維護 | 維護 `index.html`、`assets/js/workstation.js`、圖表互動與個人清單 | 用手機和桌面檢查操作路徑，更新[頁面與 API 對照](architecture/api-catalog.md)。 |
 | 模型與發布維護 | 維護共用模型、行情處理、日曆與 Actions 排程 | 依[驗收清單](verification/workstation.md)核對模型版本、盤前時間與發布資料。 |
 | 文件與驗收 | 核對文件、實際端點及重現步驟 | 更新文件索引與[維護決策](decisions.md)，附上可重現的驗證結果。 |

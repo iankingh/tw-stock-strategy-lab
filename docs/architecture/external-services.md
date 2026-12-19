@@ -16,7 +16,7 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 
 外部訊號面板在手機預設收合。載入時沿用既有請求，展開後可檢視來源提供的摘要。收盤核對只讀同源的每月 CSV。全螢幕使用瀏覽器功能或站內對話框，匯入預覽及清單操作均在本機完成。
 
-這些請求由 [workstation.js](../../workstation.js) 與 [index.html](../../index.html) 發起。行情連結會另開第三方頁面。按「大盤盤中行情」開啟證交所 MIS 的 `/stock/index.jsp`，個股的「盤中行情」開啟 `/stock/fibest.jsp?stock={代號}`。「期交所盤後即時行情」開啟 `mis.taifex.com.tw` 的 `/futures/AfterHoursSession/EquityIndices/FuturesDomestic/`。「公開觀測站」開啟 `trumpcode.washinmura.jp/`；異常紀錄對話框亦提供 GitHub 原始目錄輔助連結。這些導覽未由工作站附加 API 憑證，目的頁的顯示由各供應方處理。
+這些請求由 [workstation.js](../../assets/js/workstation.js) 與 [index.html](../../index.html) 發起。行情連結會另開第三方頁面。按「大盤盤中行情」開啟證交所 MIS 的 `/stock/index.jsp`，個股的「盤中行情」開啟 `/stock/fibest.jsp?stock={代號}`。「期交所盤後即時行情」開啟 `mis.taifex.com.tw` 的 `/futures/AfterHoursSession/EquityIndices/FuturesDomestic/`。「公開觀測站」開啟 `trumpcode.washinmura.jp/`；異常紀錄對話框亦提供 GitHub 原始目錄輔助連結。這些導覽未由工作站附加 API 憑證，目的頁的顯示由各供應方處理。
 
 ## 排程與維護腳本
 

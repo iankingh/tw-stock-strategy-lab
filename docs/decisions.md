@@ -1,5 +1,11 @@
 # 維護決策
 
+## 2026-12-19　整理工作站資源與操作文件
+
+工作站入口、編譯樣式與第三方授權分別收在 `assets/js/`、`assets/css/` 和 `assets/licenses/`。首頁保留在根目錄，網頁的行情請求仍相對於首頁解析。Tailwind、CI 與[工作站測試](../test/workstation.test.mjs)同步使用新路徑。
+
+將工作站驗收技能的步驟併入[驗收清單](verification/workstation.md)，由協作指引直接連結。README 保留啟動、部署和文件入口，詳細操作移至[工作站操作指南](guides/workstation.md)。
+
 ## 2026-12-19　集中維護協作與研究文件
 
 [協作角色](README.md#協作角色)併入文件索引，[研究指南與歷史試算](research/README.md)集中在 `docs/research/`。回測指令產生的[報告](../research/reports/)仍與參數保存在 `research/`，沿用既有的寫檔路徑。

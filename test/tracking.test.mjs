@@ -476,7 +476,7 @@ test('工作流程排程、fetch-depth、check-paths 與 standby 防護設定一
   assert.deepEqual(ci.on.push['paths-ignore'], generated);
   assert.deepEqual(ci.on.pull_request['paths-ignore'], generated);
   const ciRuns = ci.jobs.verify.steps.map(step => step.run).filter(Boolean).join('\n');
-  for (const cmd of ['npm ci', 'npm test', 'npm run typecheck', 'npm run build:css && git diff --exit-code assets/workstation.css']) {
+  for (const cmd of ['npm ci', 'npm test', 'npm run typecheck', 'npm run build:css && git diff --exit-code assets/css/workstation.css']) {
     assert.ok(ciRuns.includes(cmd), `ci.yml 須包含 ${cmd}`);
   }
 });

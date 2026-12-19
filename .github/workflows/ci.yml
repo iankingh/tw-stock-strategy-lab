@@ -28,4 +28,4 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - name: 檢查 Tailwind CSS 產物同步
-        run: npm run build:css && git diff --exit-code assets/workstation.css
+        run: npm run build:css && git diff --exit-code assets/css/workstation.css
