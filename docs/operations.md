@@ -32,7 +32,7 @@ node research/five-day-backtest.mjs
 ```
 
 - `live-performance.mjs` 依每月 CSV 統計大盤與個股的盤前準時率、已配對誤差與方向命中率。
-- 三支回測預設只在終端機顯示報告。加上 `--write` 才會更新對應的[研究參數](../research/parameters/)和[報告](../research/reports/)。五日回測讀取已保存的個股與大盤參數，更新順序見[歷史研究指南](../research/README.md)。
+- 三支回測預設只在終端機顯示報告。加上 `--write` 才會更新對應的[研究參數](../research/parameters/)和[報告](../research/reports/)。五日回測讀取已保存的個股與大盤參數，更新順序見[歷史研究指南](research/README.md)。
 
 ## 每日排程時序（台灣時間）
 

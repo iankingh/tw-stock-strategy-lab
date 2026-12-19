@@ -21,14 +21,15 @@ tw-stock-strategy-lab/
 ├── shared/                     # 網頁與排程共用 ESM 模組（模型、日曆、CSV、指標）
 ├── scripts/                    # GitHub Actions 執行的排程、補抓、稽核與績效腳本
 ├── data/                       # 每月盤前／收盤 CSV、五日路徑 JSON、大盤日 K 與異常月報
-├── agents/                     # 工作站、模型發布與文件驗收角色
 ├── skills/                     # 可重用的工作站驗收流程
-├── docs/                       # 模型、維運、架構、決策與驗收文件
-├── research/                   # 回測指令與研究指南
+├── docs/                       # 文件索引、協作分工、模型、維運與決策
+│   ├── architecture/           # 頁面 API 與外部服務
+│   ├── research/               # 研究指南與歷史試算紀錄
+│   └── verification/           # 工作站驗收清單
+├── research/                   # 回測腳本、輸入資料與輸出結果
 │   ├── inputs/                 # 封存行情與固定六檔研究清單
 │   ├── parameters/             # 歷史研究參數
-│   ├── reports/                # 個股、大盤與五日回測報告
-│   └── experiments/            # 歷史試算紀錄
+│   └── reports/                # 個股、大盤與五日回測報告
 ├── test/                       # Node.js 單元測試
 └── .github/workflows/          # 程式碼驗證、每日行情、備援與異常稽核
 ```
@@ -77,7 +78,7 @@ npm run build:css
 
 - **共用模型**：盤前排程與網頁圖表皆使用 `shared/forecast-model.js`（`workstation-ma20-v2`），僅以截至前一交易日收盤的最近 20 個交易日收盤價推算，依乖離率與均線斜率動態判斷漲跌。
 - **每日發布**：交易日台灣時間 `06:00`–`09:00` 前由 GitHub Actions 寫入單日預測至 `data/daily-price-tracking/YYYY-MM.csv`、五日路徑至 `data/daily-price-tracking/paths/YYYY-MM-DD.json`；收盤後 `17:00`／`17:45` 補齊實際收盤與 `data/taiex.json` 並觸發 GitHub Pages 更新。
-- **模型規則、檔案格式、排程時序、備援與排查指令**請見 [預測模型與發布格式](docs/forecast.md) 與 [排程、重現與排查](docs/operations.md)。歷史統計對照回測見[研究指南](research/README.md)（[個股回測](research/reports/results.md) · [大盤回測](research/reports/taiex-results.md) · [五日回測](research/reports/five-day-results.md)）。
+- **模型規則、檔案格式、排程時序、備援與排查指令**請見 [預測模型與發布格式](docs/forecast.md) 與 [排程、重現與排查](docs/operations.md)。歷史統計對照回測見[研究指南](docs/research/README.md)（[個股回測](research/reports/results.md) · [大盤回測](research/reports/taiex-results.md) · [五日回測](research/reports/five-day-results.md)）。
 
 ## 外部看盤參考
 

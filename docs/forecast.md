@@ -26,7 +26,7 @@
 - **網頁 44 日圖表**：延伸至 44 個交易日，並於固定節點標記 B2、B3、S4 預設教學情境點。
 - **歷史版本相容**：重跑時保留既有已發布紀錄，[shared/premarket.js](../shared/premarket.js) 與 [shared/five-day.js](../shared/five-day.js) 向下相容舊版 `workstation-ma20-v1`、`daily-*`、`taiex-v1-*` 與 `previous`／`ridge` 方法。
 
-[歷史統計對照研究](../research/README.md)採用固定六檔個股，與正式追蹤清單分開維護。研究結果（2023–2024 年訓練、2025 年驗證、2026 年截至 11 月 17 日驗收）保留於 [個股回測](../research/reports/results.md)、[大盤回測](../research/reports/taiex-results.md) 與 [五日回測](../research/reports/five-day-results.md)。
+[歷史統計對照研究](research/README.md)採用固定六檔個股，與正式追蹤清單分開維護。研究結果（2023–2024 年訓練、2025 年驗證、2026 年截至 11 月 17 日驗收）保留於 [個股回測](../research/reports/results.md)、[大盤回測](../research/reports/taiex-results.md) 與 [五日回測](../research/reports/five-day-results.md)。
 
 ## 發布資料格式
 
