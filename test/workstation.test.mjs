@@ -7,8 +7,9 @@ const html = await readFile(home, 'utf8');
 const entry = new URL('./assets/js/workstation.js', home);
 
 test('首頁能載入工作站樣式、入口與共用模組', async t => {
-  assert.match(html, /<link [^>]*href="\.\/assets\/css\/workstation\.css"/);
-  assert.ok((await readFile(new URL('./assets/css/workstation.css', home))).length > 0);
+  const styles = [...html.matchAll(/<link [^>]*href="(\.\/assets\/css\/[^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(styles, ['./assets/css/workstation.css', './assets/css/custom.css']);
+  for (const path of styles) assert.ok((await readFile(new URL(path, home))).length > 0);
   assert.match(html, /<script type="module" src="\.\/assets\/js\/workstation\.js"/);
 
   const addEventListener = t.mock.fn();

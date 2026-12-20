@@ -3,6 +3,7 @@
 - [本機啟動與部署](../README.md#快速啟動與部署)說明如何啟動靜態網站與設定 GitHub Pages。
 - [工作站操作指南](guides/workstation.md)說明選股、觀察清單、收盤核對、圖表操作和匯出。
 - [工作站模組](#工作站模組)列出前端的程式入口、功能目錄與測試位置。
+- [共用模組與每日排程](#共用模組與每日排程)對照公開入口、實作目錄與測試。
 - [功能與權限](#功能與權限)列出訪客、維護者和排程各自能執行的操作。
 - [協作角色](#協作角色)說明工作分工與交付前的檢查項目。
 - [模型與發布格式](forecast.md)說明預測規則、盤前 CSV 和五日路徑。
@@ -27,6 +28,19 @@
 | 按鈕事件、表單、摘要、側欄與情境卡 | [ui/events.js](../assets/js/ui/events.js)、[controls.js](../assets/js/ui/controls.js)、[summary.js](../assets/js/ui/summary.js)、[sidebar.js](../assets/js/ui/sidebar.js)、[scenarios.js](../assets/js/ui/scenarios.js) |
 
 [入口測試](../test/workstation.test.mjs)檢查模組載入與狀態隔離。[功能測試](../test/workstation/)使用同一套前端模組，以固定日期、記憶體儲存和模擬請求重現行情及操作。
+
+## 共用模組與每日排程
+
+網頁和腳本沿用下表的公開入口。調整單一功能時，可從對應目錄找到實作與測試。
+
+| 公開入口 | 實作分工 | 測試 |
+| --- | --- | --- |
+| [stock-dict.js](../shared/stock-dict.js) | [stocks/](../shared/stocks/) 中的 `names.js` 與 `builtin.js` 保存內建資料，`twse.js` 和 `finmind.js` 解析供應方資料，`search.js` 處理股名查詢 | [股名字典](../test/stocks/dictionary.test.mjs) |
+| [tracked-stocks.js](../shared/tracked-stocks.js) | [stocks/](../shared/stocks/) 中的 `config.js` 決定清單來源，`csv.js` 解析欄位，`normalize.js` 正規化標的，`active.js` 判斷生效日期，`serialization.js` 輸出清單 | [清單設定](../test/stocks/config.test.mjs)、[生效期間](../test/stocks/active.test.mjs) |
+| [indicators.js](../shared/indicators.js) | [indicators/](../shared/indicators/) 計算漲跌、K 線型態與技術指標，分開處理葛蘭碧規則和八點摘要 | [指標與法則](../test/indicators/technical.test.mjs) |
+| [screenshot-card.js](../shared/screenshot-card.js) | [screenshot/](../shared/screenshot/) 整理圖卡資料、轉換 SVG、繪製 Canvas、下載或複製 PNG | [策略圖卡](../test/screenshot/card.test.mjs) |
+| [external-signals.js](../shared/external-signals.js) | [signals/](../shared/signals/) 分別解析 Trump Code 與台指期夜盤 | [外部訊號](../test/signals/external.test.mjs) |
+| [daily-price-tracking.mjs](../scripts/daily-price-tracking.mjs) | [tracking/](../scripts/tracking/) 的 `context.mjs` 決定標的與發布目錄，`forecast.mjs` 和 `close.mjs` 執行盤前與收盤作業，`schedule.mjs` 處理待命、跨日與補跑 | [排程與稽核](../test/tracking/) |
 
 ## 功能與權限
 

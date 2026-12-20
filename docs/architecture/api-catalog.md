@@ -1,13 +1,13 @@
 # 頁面與 API 對照
 
-路由相對於網站根目錄。GitHub Pages 使用 `/tw-stock-strategy-lab/`，所以同源資料以相對路徑讀取。[workstation.js](../../assets/js/workstation.js) 啟動[工作站模組](../README.md#工作站模組)。[shared/tracked-stocks.js](../../shared/tracked-stocks.js) 在載入時讀取預設清單與欄位預設值。
+路由相對於網站根目錄。GitHub Pages 使用 `/tw-stock-strategy-lab/`，所以同源資料以相對路徑讀取。[workstation.js](../../assets/js/workstation.js) 啟動[工作站模組](../README.md#工作站模組)。[shared/tracked-stocks.js](../../shared/tracked-stocks.js) 載入[標的正規化模組](../../shared/stocks/normalize.js)時讀取預設清單與欄位預設值。
 
 `TRACKING-JSON` 和 `TRACKING-CSV` 提供工作站與排程的正式清單。[研究標的](../../research/inputs/symbols.json)僅供歷史回測及封存行情下載使用，首頁不會讀取。
 
 | 頁面 | 觸發動作 | API | 方法與路徑 | 程式入口 |
 | --- | --- | --- | --- | --- |
-| `/` 首頁 | 進入首頁（模組載入） | `STOCK-DEFAULTS` | `GET ./data/stock-defaults.json` | `shared/tracked-stocks.js` |
-| `/` 首頁 | 進入首頁 | `TRACKING-JSON` | `GET ./data/tracked-stocks.json` | `shared/tracked-stocks.js`、[`loadTrackedStocksConfig`](../../assets/js/services/stock-dictionary.js) |
+| `/` 首頁 | 進入首頁（模組載入） | `STOCK-DEFAULTS` | `GET ./data/stock-defaults.json` | [`stocks/normalize.js`](../../shared/stocks/normalize.js) |
+| `/` 首頁 | 進入首頁 | `TRACKING-JSON` | `GET ./data/tracked-stocks.json` | [`stocks/normalize.js`](../../shared/stocks/normalize.js)、[`loadTrackedStocksConfig`](../../assets/js/services/stock-dictionary.js) |
 | `/` 首頁 | 進入首頁 | `TRACKING-CSV` | `GET ./data/tracked-stocks.csv` | [`loadTrackedStocksConfig`](../../assets/js/services/stock-dictionary.js) |
 | `/` 首頁 | 進入首頁 | `STOCK-NAMES` | `GET ./data/tw-stock-names.json` | [`loadStaticStockNames`](../../assets/js/services/stock-dictionary.js) |
 | `/` 首頁 | 進入首頁 | `TWSE-SNAPSHOT` | `GET https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | [`loadTwseOpenApiSnapshot`](../../assets/js/services/stock-dictionary.js) |

@@ -13,7 +13,7 @@
 
 ### 本機執行
 
-純前端原生 JavaScript 與 SVG，已內附預編譯的 `assets/css/workstation.css`。在專案根目錄啟動本機靜態伺服器即可開啟：
+純前端原生 JavaScript 與 SVG，已內附預編譯的 `assets/css/workstation.css` 和自訂樣式 `assets/css/custom.css`。在專案根目錄啟動本機靜態伺服器即可開啟：
 
 ```sh
 git clone https://github.com/iankingh/tw-stock-strategy-lab.git
@@ -42,11 +42,16 @@ python3 -m http.server 8000
 tw-stock-strategy-lab/
 ├── index.html                  # 工作站首頁（GitHub Pages 入口）
 ├── assets/
-│   ├── css/                    # 預編譯的工作站樣式
+│   ├── css/                    # Tailwind 編譯檔與自訂樣式
 │   ├── js/                     # 工作站入口與前端功能模組
 │   └── licenses/               # 第三方授權
-├── shared/                     # 網頁與排程共用 ESM 模組（模型、日曆、CSV、指標）
+├── shared/                     # 網頁與排程共用模組（模型、日曆、CSV 等）
+│   ├── stocks/                 # 股名字典、搜尋、追蹤設定與生效期間
+│   ├── indicators/             # 漲跌、K 線型態、技術指標與葛蘭碧法則
+│   ├── screenshot/             # SVG、策略圖卡與 PNG 匯出
+│   └── signals/                # 外部訊號與夜盤解析
 ├── scripts/                    # GitHub Actions 執行的排程、補抓、稽核與績效腳本
+│   └── tracking/               # 盤前與收盤作業、待命和補跑判斷
 ├── data/                       # 每月盤前／收盤 CSV、五日路徑 JSON、大盤日 K 與異常月報
 ├── docs/                       # 文件索引、協作分工、模型、維運與決策
 │   ├── architecture/           # 頁面 API 與外部服務
@@ -57,7 +62,7 @@ tw-stock-strategy-lab/
 │   ├── inputs/                 # 封存行情與固定六檔研究清單
 │   ├── parameters/             # 歷史研究參數
 │   └── reports/                # 個股、大盤與五日回測報告
-├── test/                       # Node.js 單元測試
+├── test/                       # 依功能分組的 Node.js 測試與共用測試資料
 └── .github/workflows/          # 程式碼驗證、每日行情、備援與異常稽核
 ```
 

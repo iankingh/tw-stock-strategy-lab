@@ -1,19 +1,16 @@
-import { pathCalendar } from '../shared/five-day.js';
-import { saveEdition } from '../scripts/published-paths.mjs';
+import { pathCalendar } from '../../shared/five-day.js';
+import { saveEdition } from '../../scripts/published-paths.mjs';
 import test, { beforeEach } from 'node:test';
-import tracking from './fixtures/tracking.json' with { type: 'json' };
-import { trackedStocksConfig } from '../scripts/price-tracking-market.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Journal, auditDay, auditFailure, recordedReason } from '../scripts/tracking-incidents.mjs';
-import { trackingSymbols } from '../scripts/daily-price-tracking.mjs';
-import { MonthlyRecords } from '../scripts/price-tracking-records.mjs';
+import { Journal, auditDay, auditFailure, recordedReason } from '../../scripts/tracking-incidents.mjs';
+import { trackingSymbols } from '../../scripts/daily-price-tracking.mjs';
+import { MonthlyRecords } from '../../scripts/price-tracking-records.mjs';
+import { mockTracking } from '../fixtures/tracking.mjs';
 
-beforeEach(t => {
-  for (const [key, value] of Object.entries(tracking)) t.mock.property(trackedStocksConfig, key, value);
-});
+beforeEach(mockTracking);
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'tracking-audit-'));
@@ -204,4 +201,11 @@ test('稽核過渡期同時相容舊版 * * * 與新版 * * 1-5 排程標題，�
   const mixed = [...onTimeRuns('*').slice(0, 2), ...onTimeRuns('1-5').slice(2)];
   await auditDay(day, new Date(day + 'T18:00:00+08:00'), mixed, records, journal);
   assert.equal(journal.added.length, 0);
+});
+
+test('缺漏標的日誌保留中文名稱', () => {
+  assert.equal(
+    recordedReason('2026-12-03T09:15:10.000Z 缺漏標的：2330 台積電、00679B 元大美債20年。'),
+    '缺漏標的：2330 台積電、00679B 元大美債20年。'
+  );
 });

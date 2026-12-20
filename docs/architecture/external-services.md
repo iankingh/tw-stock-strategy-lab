@@ -45,4 +45,4 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 
 股名同步至少須取得一項有效的上市來源。兩項上市來源都缺資料時，腳本會報錯，可依維運手冊使用離線模式。
 
-程式入口見 [行情與日曆](../../scripts/price-tracking-market.mjs)、[大盤行情](../../scripts/taiex.mjs)、[股名同步](../../scripts/sync-stock-names.mjs)與[稽核](../../scripts/tracking-incidents.mjs)。各 Actions 工作的認證權限見[工作流程](../../.github/workflows/)。
+每日行情由[排程入口](../../scripts/daily-price-tracking.mjs)分派給[盤前預測](../../scripts/tracking/forecast.mjs)與[收盤補抓](../../scripts/tracking/close.mjs)。各資料來源的請求程式見 [行情與日曆](../../scripts/price-tracking-market.mjs)、[大盤行情](../../scripts/taiex.mjs)、[股名同步](../../scripts/sync-stock-names.mjs)與[稽核](../../scripts/tracking-incidents.mjs)。各 Actions 工作的認證權限見[工作流程](../../.github/workflows/)。
