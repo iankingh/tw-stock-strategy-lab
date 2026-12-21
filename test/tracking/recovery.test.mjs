@@ -198,3 +198,14 @@ test('收盤備援從 17 時起檢查，跨月及休市追前一交易日，包�
   assert.equal(await check(date, 23), null);
   assert.equal(await check('2026-12-26', 18), '2026-12-24');
 });
+
+test('週間排程延遲至週末或週一時段前回推至週五，舊每日排程與手動日期不變', () => {
+  const at = timestamp => taipeiClock(new Date(timestamp + '+08:00'));
+  for (const stamp of ['2026-12-19T18:10:00', '2026-12-20T17:00:00', '2026-12-21T16:59:59']) {
+    assert.equal(closeScheduleDate(at(stamp), '0 17 * * 1-5'), '2026-12-18');
+  }
+  assert.equal(closeScheduleDate(at('2026-12-21T17:00:00'), '0 17 * * 1-5'), '2026-12-21');
+  assert.equal(closeScheduleDate(at('2026-12-21T01:00:00'), '0 17 * * *'), '2026-12-20');
+  assert.equal(closeScheduleDate(at('2026-12-21T01:00:00')), '2026-12-21');
+  assert.equal(closeScheduleDate(at('2026-12-26T18:00:00'), '0 17 * * 1-5'), '2026-12-25');
+});

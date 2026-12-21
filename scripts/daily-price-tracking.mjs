@@ -1,3 +1,4 @@
+import { scheduledMode } from './tracking/slots.mjs';
 import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { firstPathDate } from '../shared/five-day.js';
@@ -18,6 +19,7 @@ export {
 };
 
 async function main(mode, requestedDate, option) {
+  if (mode === 'scheduled') mode = scheduledMode(process.env.ACTION_SCHEDULE);
   if (mode === 'wait-for-premarket') return waitForCollection(requestedDate, 'forecast');
   if (mode === 'wait-for-collection') return waitForCollection(requestedDate, option);
   if (mode === 'check-recovery') {

@@ -108,8 +108,9 @@ export {
   TWSE_INDUSTRY_CODE_MAP,
   resolveTwseIndustryName,
   parseTwseDate,
+  parseNumericField,
   parseTwseStockDayAll,
   parseTwseCompanyInfo
 } from './stocks/twse.js';
 export { parseFinMindStockInfo } from './stocks/finmind.js';
-export { parseStockNamesPayload, resolveStockMeta, searchStockSuggestions } from './stocks/search.js';
+export { parseStockNamesPayload, resolveStockMeta, createStockSearch, searchStockSuggestions } from './stocks/search.js';

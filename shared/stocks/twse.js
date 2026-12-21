@@ -1,3 +1,4 @@
+import { validDate } from '../trading-calendar.js';
 import { BUILTIN_STOCK_SECTORS, cleanCode } from './builtin.js';
 /** @import { TwseStockDayAllRow, TwseCompanyInfoRow, DynamicStockInfo, TwseQuoteSnapshot } from '../stock-dict.js' */
 
@@ -92,16 +93,11 @@ export function resolveTwseIndustryName(rawSector, code = '') {
 export function parseTwseDate(rawDate) {
   const text = String(rawDate ?? '').trim();
   if (!text) return null;
-  const isoMatch = /^(\d{4})[-/]?(\d{2})[-/]?(\d{2})$/.exec(text);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
-  }
-  const rocMatch = /^(\d{2,3})[-/]?(\d{2})[-/]?(\d{2})$/.exec(text);
-  if (rocMatch) {
-    const year = Number(rocMatch[1]) + 1911;
-    return `${year}-${rocMatch[2]}-${rocMatch[3]}`;
-  }
-  return null;
+  const match = /^(\d{2,4})([-/]?)(\d{2})\2(\d{2})$/.exec(text);
+  if (!match) return null;
+  const year = match[1].length === 4 ? match[1] : Number(match[1]) + 1911;
+  const date = `${year}-${match[3]}-${match[4]}`;
+  return validDate(date) ? date : null;
 }
 
 /**
@@ -110,7 +106,7 @@ export function parseTwseDate(rawDate) {
  * @param {boolean} [allowZero]
  * @returns {number | null}
  */
-function parseNumericField(rawVal, allowZero = false) {
+export function parseNumericField(rawVal, allowZero = false) {
   if (rawVal === undefined || rawVal === null) return null;
   const cleaned = String(rawVal).replaceAll(',', '').trim();
   if (!cleaned || cleaned === '--' || cleaned === '-' || cleaned === '---') return null;

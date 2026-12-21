@@ -1,3 +1,4 @@
+import { slots, scheduledMode } from '../../scripts/tracking/slots.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -43,9 +44,10 @@ test('工作流程排程、fetch-depth、check-paths 與 standby 防護設定一
   const dailyCheckout = daily.jobs.record.steps.find(step => step.uses?.startsWith('actions/checkout@'));
   assert.equal(dailyCheckout.with['fetch-depth'], 20);
   const collectStep = daily.jobs.record.steps.find(step => step.id === 'collect');
-  for (const cron of ['0 7 * * 1-5', '20 7 * * 1-5', '0 17 * * 1-5', '45 17 * * 1-5']) {
-    assert.ok(collectStep.run.includes(cron), `collect case 須包含 ${cron}`);
-  }
+  assert.match(collectStep.run, /INPUT_MODE:-scheduled/);
+  assert.deepEqual(daily.on.schedule.map(s => s.cron), slots.map(s => s.cron));
+  assert.deepEqual(daily.on.schedule.map(s => scheduledMode(s.cron)), ['forecast', 'forecast', 'audit', 'close', 'retry']);
+  assert.throws(() => scheduledMode(''), /未知/);
   const checkPathsStep = daily.jobs.record.steps.find(step => step.run?.includes('check-paths'));
   assert.match(checkPathsStep.if, /steps\.collect\.outcome == 'success'/);
   assert.ok(!checkPathsStep.if.includes('!cancelled()'));
@@ -71,4 +73,19 @@ test('工作流程排程、fetch-depth、check-paths 與 standby 防護設定一
   for (const cmd of ['npm ci', 'npm test', 'npm run typecheck', 'npm run build:css && git diff --exit-code assets/css/workstation.css']) {
     assert.ok(ciRuns.includes(cmd), `ci.yml 須包含 ${cmd}`);
   }
+});
+
+test('行情與稽核共用發布步驟，驗證模式不提交，推送後才重建網站', async () => {
+  const load = async path => parseYaml(await readFile(new URL('../../.github/' + path, import.meta.url), 'utf8'));
+  const daily = await load('workflows/daily-price-tracking.yml');
+  const incidents = await load('workflows/tracking-incidents.yml');
+  const publish = job => job.steps.find(step => step.uses === './.github/actions/publish-tracking');
+  assert.equal(publish(daily.jobs.record).with.kind, 'prices');
+  assert.match(publish(daily.jobs.record).if, /!cancelled\(\).*inputs.mode != 'verify'/);
+  assert.equal(publish(incidents.jobs.audit).with.kind, 'incidents');
+  const action = await load('actions/publish-tracking/action.yml');
+  const [save, pages] = action.runs.steps;
+  assert.match(save.run, /git push origin HEAD:main[\s\S]+changed=true/);
+  assert.match(pages.if, /steps.save.outputs.changed == 'true'/);
+  assert.equal(pages['continue-on-error'], true);
 });

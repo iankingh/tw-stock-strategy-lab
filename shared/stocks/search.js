@@ -166,21 +166,13 @@ function collectCodes(pool, source) {
  * @returns {StockSuggestion[]}
  */
 export function searchStockSuggestions(query, options = {}) {
-  const rawQuery = String(query ?? '').trim();
-  if (!rawQuery) return [];
+  return createStockSearch(options)(query, options.limit);
+}
 
-  const maxResults = typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
-    ? Math.floor(options.limit)
-    : 10;
-
-  // 支援「2409 友達」或「2330.TW」等複合輸入格式
-  const cleanedFull = rawQuery.replace(/\.(TW|TWO)$/i, '').trim();
-  const tokens = cleanedFull.split(/\s+/).filter(Boolean);
-  const qUpper = cleanedFull.toUpperCase();
-  const qLower = cleanedFull.toLowerCase();
-  const firstTokenUpper = (tokens[0] ?? '').replace(/\.(TW|TWO)$/i, '').toUpperCase();
-  const secondToken = tokens.slice(1).join(' ');
-
+/** 只在來源更新時重建名稱與排序優先權。
+ * @param {StockLookupOptions} [options]
+ */
+export function createStockSearch(options = {}) {
   /** @type {Set<string>} */
   const codes = new Set(Object.keys(BUILTIN_STOCK_NAMES));
   collectCodes(codes, options.presets);
@@ -193,52 +185,71 @@ export function searchStockSuggestions(query, options = {}) {
   collectCodes(priorityCodes, options.presets);
   collectCodes(priorityCodes, options.customNames);
 
-  /** @type {Array<{ score: number, priority: number, item: StockSuggestion }>} */
-  const matches = [];
-
+  /** @type {Array<StockSuggestion & {priority:number, nameLower:string, enLower:string}>} */
+  const index = [];
   for (const code of codes) {
     const meta = resolveStockMeta(code, options);
     if (!meta.isKnown) continue;
-
-    const name = meta.name;
-    const nameLower = name.toLowerCase();
-    const enLower = meta.enName.toLowerCase();
-
-    let score = 0;
-    if (code === qUpper || (tokens.length > 1 && code === firstTokenUpper && (!secondToken || name.includes(secondToken)))) {
-      score = 100;
-    } else if (name === cleanedFull || nameLower === qLower) {
-      score = 95;
-    } else if (code.startsWith(qUpper)) {
-      score = 80;
-    } else if (name.startsWith(cleanedFull) || nameLower.startsWith(qLower)) {
-      score = 72;
-    } else if (name.includes(cleanedFull) || nameLower.includes(qLower)) {
-      score = 62;
-    } else if (enLower && (enLower === qLower || enLower.startsWith(qLower))) {
-      score = 52;
-    } else if (code.includes(qUpper)) {
-      score = 45;
-    } else if (enLower && enLower.includes(qLower)) {
-      score = 35;
-    }
-
-    if (score > 0) {
-      const priority = priorityCodes.has(code) ? 2 : (Object.hasOwn(BUILTIN_STOCK_NAMES, code) ? 1 : 0);
-      matches.push({
-        score,
-        priority,
-        item: { code: meta.code, name: meta.name, sector: meta.sector }
-      });
-    }
+    const priority = priorityCodes.has(code) ? 2 : (Object.hasOwn(BUILTIN_STOCK_NAMES, code) ? 1 : 0);
+    index.push({ code, name: meta.name, sector: meta.sector, priority,
+      nameLower: meta.name.toLowerCase(), enLower: meta.enName.toLowerCase() });
   }
+  /** @param {string} query @param {number} [limit] */
+  return function search(query, limit = 10) {
+    const rawQuery = String(query ?? '').trim();
+    if (!rawQuery) return [];
 
-  matches.sort((a, b) =>
-    b.score - a.score ||
-    b.priority - a.priority ||
-    a.item.code.length - b.item.code.length ||
-    a.item.code.localeCompare(b.item.code)
-  );
+    const maxResults = typeof limit === 'number' && Number.isFinite(limit) && limit > 0
+      ? Math.floor(limit)
+      : 10;
 
-  return matches.slice(0, maxResults).map(entry => entry.item);
+    // 支援「2409 友達」或「2330.TW」等複合輸入格式
+    const cleanedFull = rawQuery.replace(/\.(TW|TWO)$/i, '').trim();
+    const tokens = cleanedFull.split(/\s+/).filter(Boolean);
+    const qUpper = cleanedFull.toUpperCase();
+    const qLower = cleanedFull.toLowerCase();
+    const firstTokenUpper = (tokens[0] ?? '').replace(/\.(TW|TWO)$/i, '').toUpperCase();
+    const secondToken = tokens.slice(1).join(' ');
+
+    /** @type {Array<{ score: number, priority: number, item: StockSuggestion }>} */
+    const matches = [];
+
+    for (const { code, name, sector, priority, nameLower, enLower } of index) {
+      let score = 0;
+      if (code === qUpper || (tokens.length > 1 && code === firstTokenUpper && (!secondToken || name.includes(secondToken)))) {
+        score = 100;
+      } else if (name === cleanedFull || nameLower === qLower) {
+        score = 95;
+      } else if (code.startsWith(qUpper)) {
+        score = 80;
+      } else if (name.startsWith(cleanedFull) || nameLower.startsWith(qLower)) {
+        score = 72;
+      } else if (name.includes(cleanedFull) || nameLower.includes(qLower)) {
+        score = 62;
+      } else if (enLower && (enLower === qLower || enLower.startsWith(qLower))) {
+        score = 52;
+      } else if (code.includes(qUpper)) {
+        score = 45;
+      } else if (enLower && enLower.includes(qLower)) {
+        score = 35;
+      }
+
+      if (score > 0) {
+        matches.push({
+          score,
+          priority,
+          item: { code, name, sector }
+        });
+      }
+    }
+
+    matches.sort((a, b) =>
+      b.score - a.score ||
+      b.priority - a.priority ||
+      a.item.code.length - b.item.code.length ||
+      a.item.code.localeCompare(b.item.code)
+    );
+
+    return matches.slice(0, maxResults).map(entry => entry.item);
+  };
 }

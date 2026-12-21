@@ -1,7 +1,7 @@
 import { isPremarketHour, premarketStartHour } from '../../shared/premarket.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { forecastGaps } from '../published-paths.mjs';
-import { isTradingDate, previousTradingDate, shiftDate, taipeiClock } from '../price-tracking-market.mjs';
+import { isTradingDate, previousTradingDate, taipeiClock } from '../price-tracking-market.mjs';
 import { validDate } from '../../shared/trading-calendar.js';
 import { indexStart, summary, trackingSymbols } from './context.mjs';
 import { hasClose } from './close.mjs';
@@ -59,14 +59,4 @@ export async function recoveryTask(records, now, start = indexStart, minCloseDat
   return missing.length ? { mode: 'retry', date, missing } : null;
 }
 
-// 排程延遲跨午夜時，各主排程仍屬於最近一次已到期的台灣排程。
-const scheduleSlots = {
-  '0 7 * * 1-5': '07:00', '20 7 * * 1-5': '07:20', '15 9 * * 1-5': '09:15',
-  '0 17 * * 1-5': '17:00', '45 17 * * 1-5': '17:45',
-  '0 7 * * *': '07:00', '20 7 * * *': '07:20', '15 9 * * *': '09:15',
-  '0 17 * * *': '17:00', '45 17 * * *': '17:45'
-};
-export function closeScheduleDate(now, schedule) {
-  const slot = scheduleSlots[schedule];
-  return slot && now.timestamp.slice(11, 16) < slot ? shiftDate(now.date, -1) : now.date;
-}
+export { closeScheduleDate } from './slots.mjs';

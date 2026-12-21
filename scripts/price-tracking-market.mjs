@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import retiredStocks from '../data/retired-tracked-stocks.json' with { type: 'json' };
-import { parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
+import { parseTwseDate, parseNumericField as price, parseStockNamesPayload, resolveStockMeta } from '../shared/stock-dict.js';
 import * as tradingCalendar from '../shared/trading-calendar.js';
 import { resolveTrackingConfig } from '../shared/tracked-stocks.js';
 
@@ -64,16 +64,6 @@ async function getJSON(url, params = {}) {
   return response.json();
 }
 
-function rocToISO(date) {
-  const parts = String(date).trim().replaceAll('/', '').match(/^(\d{2,3})(\d{2})(\d{2})$/);
-  return parts ? `${Number(parts[1]) + 1911}-${parts[2]}-${parts[3]}` : null;
-}
-
-function price(value) {
-  const number = Number(String(value).replaceAll(',', '').trim());
-  return Number.isFinite(number) && number > 0 ? number : null;
-}
-
 async function loadCalendar(year) {
   const data = await getJSON(calendarUrl, {
     date: `${year}0101`, response: 'json'
@@ -117,7 +107,7 @@ export async function finMindPrices(stock, startDate, endDate) {
   const quotes = new Map();
   for (const row of data.data) {
     const close = price(row.close);
-    if (String(row.stock_id) === stock && row.date >= startDate && row.date <= endDate && close !== null) {
+    if (String(row.stock_id) === stock && row.date >= startDate && tradingCalendar.validDate(row.date) && row.date <= endDate && close !== null) {
       quotes.set(row.date, close);
     }
   }
@@ -130,7 +120,7 @@ export async function latestTWSEPrices(date) {
   const quotes = new Map();
   for (const row of data) {
     const close = price(row.ClosingPrice);
-    if (rocToISO(row.Date) === date && close !== null) quotes.set(String(row.Code), close);
+    if (parseTwseDate(row.Date) === date && close !== null) quotes.set(String(row.Code), close);
   }
   return quotes;
 }
@@ -166,7 +156,7 @@ async function loadTWSEMonth(stock, date) {
   if (dateIndex < 0 || closeIndex < 0) throw new Error('TWSE date or close field is missing');
   const quotes = new Map();
   for (const row of data.data) {
-    const tradeDate = rocToISO(row[dateIndex]);
+    const tradeDate = parseTwseDate(row[dateIndex]);
     const close = price(row[closeIndex]);
     if (tradeDate && close !== null) quotes.set(tradeDate, close);
   }
@@ -179,7 +169,7 @@ export async function latestTPExPrices(date) {
   const quotes = new Map();
   for (const row of data) {
     const close = price(row.Close);
-    if (rocToISO(row.Date) === date && close !== null) quotes.set(String(row.SecuritiesCompanyCode).trim(), close);
+    if (parseTwseDate(row.Date) === date && close !== null) quotes.set(String(row.SecuritiesCompanyCode).trim(), close);
   }
   return quotes;
 }

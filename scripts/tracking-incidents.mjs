@@ -1,3 +1,4 @@
+import { slots, closeScheduleDate } from './tracking/slots.mjs';
 import { firstPathDate, matchesDaily } from '../shared/five-day.js';
 import { readEdition } from './published-paths.mjs';
 import { execFileSync } from 'node:child_process';
@@ -12,13 +13,6 @@ import { MonthlyRecords } from './price-tracking-records.mjs';
 const data = fileURLToPath(new URL('../data/', import.meta.url));
 const initialDay = '2026-11-26';
 const firstSlotAudit = '2026-11-26';
-const slots = [
-  [['0 7 * * 1-5', '0 7 * * *'], '07:00', '盤前預測'],
-  [['20 7 * * 1-5', '20 7 * * *'], '07:20', '盤前補跑'],
-  [['15 9 * * 1-5', '15 9 * * *'], '09:15', '盤前稽核'],
-  [['0 17 * * 1-5', '0 17 * * *'], '17:00', '收盤'],
-  [['45 17 * * 1-5', '45 17 * * *'], '17:45', '收盤補抓']
-];
 const failures = new Set(['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale']);
 const local = iso => taipeiClock(new Date(iso)).timestamp;
 const readOptional = file => readFile(file, 'utf8').catch(error => {
@@ -67,14 +61,15 @@ export class Journal {
 export async function auditDay(day, now, runs, records, journal, targetsForDay = trackingSymbols) {
   if (!await isTradingDate(day)) return;
   const affected = new Set();
-  for (const [crons, time, label] of slots) {
+  for (const { cron, legacy, time, label } of slots) {
     const planned = Date.parse(day + 'T' + time + ':00+08:00');
     const deadline = planned + 15 * 60000;
     if (+now < deadline) continue;
-    const titles = new Set(crons.map(cron => '排程 ' + cron));
-    // GitHub 只提供 cron 字串；每個時段比對自該次至隔日同一時段前建立的 run。
-    const run = runs.find(r => r.event === 'schedule' && titles.has(r.display_title) &&
-      Date.parse(r.created_at) >= planned && Date.parse(r.created_at) < planned + 86400000);
+    const run = runs.find(r => {
+      if (r.event !== 'schedule' || ![cron, legacy].some(c => r.display_title === '排程 ' + c)) return false;
+      const schedule = r.display_title.slice('排程 '.length);
+      return closeScheduleDate(taipeiClock(new Date(r.created_at)), schedule) === day;
+    });
     const previouslyMissing = await journal.has(day, 'slot-' + time + '-missing');
     if (!run || Date.parse(run.created_at) > deadline || previouslyMissing || failures.has(run.conclusion)) {
       if (time !== '09:15') affected.add(time < '09:00' ? 'forecast' : 'close');

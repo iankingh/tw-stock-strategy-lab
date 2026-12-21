@@ -88,3 +88,21 @@ test('11 月 20 日備援、正式寫入與網頁讀取共用 06:00 含至 09:00
     }
   }
 });
+
+test('完整交易日視窗排除休市日，缺一日不能用較早的行情填補', async t => {
+  const { collectForecasts } = await import('../../scripts/tracking/forecast.mjs');
+  const { shiftDate, isTradingDate } = await import('../../shared/trading-calendar.js');
+  const data = [];
+  const row = date => ({ date, stock_id: '2330', close: 100 });
+  for (let date = '2026-11-01'; date < '2026-12-18'; date = shiftDate(date, 1)) {
+    if (isTradingDate(date)) data.push(row(date));
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ msg: 'success', data }));
+  const run = () => collectForecasts('2026-12-18', ['2330'], false);
+  const clean = await run();
+  assert.equal(clean[0][1].forecast_direction, '漲');
+  data.push({ ...row('2026-11-29'), close: 110 });
+  assert.deepEqual(await run(), clean);
+  data.splice(data.findIndex(r => r.date === '2026-12-09'), 1);
+  assert.deepEqual(await run(), []);
+});

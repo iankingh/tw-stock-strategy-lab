@@ -1,3 +1,4 @@
+import { isQuoteDate } from '../../shared/trading-calendar.js';
 import { isPremarketHour } from '../../shared/premarket.js';
 import { barsThrough } from '../taiex.mjs';
 import { firstPathDate, pathCalendar, matchesDaily } from '../../shared/five-day.js';
@@ -20,11 +21,14 @@ async function forecastFor(stock, previous, persist, expected) {
   const series = index
     ? new Map((await barsThrough(previous, persist)).map(row => [row.date, row.close]))
     : await finMindPrices(stock, shiftDate(previous, -120), previous);
-  const dates = [...series.keys()].sort();
-  if (dates.length < 21 || dates.at(-1) !== previous) {
+  // 依交易日曆取值，額外的休市日或較早的行情都不能補進視窗。
+  // 五日發布啟用前的研究行情只要求最後 21 筆有效日 K 與昨收。
+  const dates = expected ?? [...series.keys()].filter(day => isQuoteDate(day, previous)).sort().slice(-21);
+  if (dates.length !== 21 || dates.at(-1) !== previous ||
+      !dates.every(day => Number.isFinite(series.get(day)) && series.get(day) > 0)) {
     throw new Error(`needs 21 daily records through ${previous}`);
   }
-  const closes = dates.slice(-21).map((date) => Number(series.get(date).toFixed(2)));
+  const closes = dates.map((date) => Number(series.get(date).toFixed(2)));
   const previousClose = closes.at(-1);
   const pathCloses = forecastClosePath(closes, 5, defaultMAPeriod);
   const forecastClose = pathCloses[0];
@@ -32,16 +36,16 @@ async function forecastFor(stock, previous, persist, expected) {
     forecast_close: forecastClose.toFixed(2), previous_close: previousClose.toFixed(2),
     forecast_direction: direction(forecastClose - previousClose), model_version: forecastVersion,
     path_closes: pathCloses, history_through: previous,
-    complete_window: !expected || expected.every(day => series.has(day)), priceMethod: 'scenario'
+    complete_window: true, priceMethod: 'scenario'
   };
 }
 
 export async function collectForecasts(date, targets, persist = true) {
   if (!targets.length) return [];
   const previous = await previousTradingDate(date);
-  const expected = [previous];
-  if (date >= firstPathDate) {
-    while (expected.length < 21) expected.push(await previousTradingDate(expected.at(-1)));
+  const expected = date >= firstPathDate ? [previous] : null;
+  if (expected) {
+    while (expected.length < 21) expected.unshift(await previousTradingDate(expected[0]));
   }
   const results = await Promise.allSettled(targets.map(symbol => forecastFor(symbol, previous, persist, expected)));
   const forecasts = [];

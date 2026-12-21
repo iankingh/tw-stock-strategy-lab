@@ -87,3 +87,11 @@ export function getDateWithWeekday(slashDateStr) {
   if (isNaN(dt.getTime())) return normalized;
   return `${normalized} (週${WEEKDAY_NAMES[dt.getUTCDay()]})`;
 }
+
+/** 行情不可借用今天的日期。封存資料在日曆涵蓋範圍外僅排除週末。
+ * @param {unknown} date @param {string} through @returns {date is string}
+ */
+export function isQuoteDate(date, through) {
+  return typeof date === 'string' && date <= through && validDate(date) &&
+    (isTradingDate(date) ?? isWeekday(date));
+}
