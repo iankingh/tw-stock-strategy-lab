@@ -2,6 +2,7 @@
 
 - [本機啟動與部署](../README.md#快速啟動與部署)說明如何啟動靜態網站與設定 GitHub Pages。
 - [工作站操作指南](guides/workstation.md)說明選股、觀察清單、收盤核對、圖表操作和匯出。
+- [模組相依圖與行情資料流](architecture/flow.md)說明網站、正式排程和發布資料的關係。
 - [工作站模組](#工作站模組)列出前端的程式入口、功能目錄與測試位置。
 - [共用模組與每日排程](#共用模組與每日排程)對照公開入口、實作目錄與測試。
 - [功能與權限](#功能與權限)列出訪客、維護者和排程各自能執行的操作。
@@ -17,13 +18,13 @@
 
 ## 工作站模組
 
-[首頁](../index.html)只載入一個 JavaScript 入口 [workstation.js](../assets/js/workstation.js)。`createWorkstation` 建立每個工作站各自的狀態並串接模組，`start` 綁定事件並載入資料，`rebuildAndRenderAll` 在切換標的或參數後重新計算與繪圖。
+[首頁](../index.html)只載入一個 JavaScript 入口 [workstation.js](../assets/js/workstation.js)。`createWorkstation` 建立每個工作站各自的狀態並串接模組，`start` 綁定事件並載入資料，`rebuildAndRenderAll` 在切換標的或參數後重新計算與繪圖。[座標](../assets/js/chart/layout.js)、[圖層](../assets/js/chart/layers.js)和[買賣點](../assets/js/chart/markers.js)由 SVG 模組依序組合。
 
 | 要修改的功能 | 從這裡開始 |
 | --- | --- |
 | 初始狀態、個人設定、代號與股名搜尋 | [core/state.js](../assets/js/core/state.js)、[storage.js](../assets/js/core/storage.js)、[stocks.js](../assets/js/core/stocks.js) |
 | 行情、股名字典與快照、盤前 CSV、外部訊號 | [services/](../assets/js/services/)，依[頁面與 API 對照](architecture/api-catalog.md)查找請求 |
-| 觀察清單、異常月報、CSV、JSON 與截圖 | [features/watchlist.js](../assets/js/features/watchlist.js)、[incidents.js](../assets/js/features/incidents.js)、[export.js](../assets/js/features/export.js) |
+| 觀察清單、異常月報、CSV、JSON 與截圖 | [features/watchlist.js](../assets/js/features/watchlist.js)、[watchlist-files.js](../assets/js/features/watchlist-files.js)、[incidents.js](../assets/js/features/incidents.js)、[export.js](../assets/js/features/export.js) |
 | 日 K 與情境資料、全週期示範、繪圖、日期選取與放大 | [chart/dataset.js](../assets/js/chart/dataset.js)、[demo.js](../assets/js/chart/demo.js)、[svg.js](../assets/js/chart/svg.js)、[interaction.js](../assets/js/chart/interaction.js) |
 | 按鈕事件、表單、摘要、側欄與情境卡 | [ui/events.js](../assets/js/ui/events.js)、[controls.js](../assets/js/ui/controls.js)、[summary.js](../assets/js/ui/summary.js)、[sidebar.js](../assets/js/ui/sidebar.js)、[scenarios.js](../assets/js/ui/scenarios.js) |
 
@@ -40,7 +41,7 @@
 | [indicators.js](../shared/indicators.js) | [indicators/](../shared/indicators/) 計算漲跌、K 線型態與技術指標，分開處理葛蘭碧規則和八點摘要 | [指標與法則](../test/indicators/technical.test.mjs) |
 | [screenshot-card.js](../shared/screenshot-card.js) | [screenshot/](../shared/screenshot/) 整理圖卡資料、轉換 SVG、繪製 Canvas、下載或複製 PNG | [策略圖卡](../test/screenshot/card.test.mjs) |
 | [external-signals.js](../shared/external-signals.js) | [signals/](../shared/signals/) 分別解析 Trump Code 與台指期夜盤 | [外部訊號](../test/signals/external.test.mjs) |
-| [daily-price-tracking.mjs](../scripts/daily-price-tracking.mjs) | [tracking/](../scripts/tracking/) 的 `context.mjs` 決定標的與發布目錄，`forecast.mjs` 和 `close.mjs` 執行盤前與收盤作業，`schedule.mjs` 處理待命、跨日與補跑 | [排程與稽核](../test/tracking/) |
+| [daily-price-tracking.mjs](../scripts/daily-price-tracking.mjs) | [tracking/](../scripts/tracking/) 的 `context.mjs` 決定標的與發布目錄，`forecast.mjs` 和 `close.mjs` 執行盤前與收盤作業，`schedule.mjs` 處理待命與補跑，`slots.mjs` 定義主排程和跨日歸屬 | [排程與稽核](../test/tracking/) |
 
 ## 功能與權限
 

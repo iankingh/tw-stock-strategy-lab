@@ -29,3 +29,7 @@ jobs:
       - run: npm run typecheck
       - name: 檢查 Tailwind CSS 產物同步
         run: npm run build:css && git diff --exit-code assets/css/workstation.css
+      - name: 安裝 Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: 桌面與手機工作站驗收
+        run: npm run test:browser

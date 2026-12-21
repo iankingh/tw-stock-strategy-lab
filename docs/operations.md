@@ -9,20 +9,23 @@
 ```sh
 npm ci
 npm test
+npx playwright install --only-shell chromium
+npm run test:browser
 npm run build:css
 npm run typecheck
 python3 -m http.server 8000
 ```
 
 - 首次執行測試或鎖定檔更新後，先用 `npm ci` 安裝開發依賴。排程測試使用 `yaml` 讀取實際的備援工作流程設定。
-- `npm test`：執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
+- `npm test`：僅執行 `test/**/*.test.mjs`，略過測試輔助檔。執行全部單元測試（涵蓋模型、CSV 解析、集中式追蹤清單與股名字典、盤前邊界、收盤補抓、五日核對與工作站前端）。
 - 單獨檢查[工作站模組](README.md#工作站模組)可執行 `node --test test/workstation.test.mjs test/workstation/*.test.mjs`。
 - 單獨檢查[共用模組與每日排程](README.md#共用模組與每日排程)可執行 `node --test test/stocks/*.test.mjs test/indicators/*.test.mjs test/screenshot/*.test.mjs test/signals/*.test.mjs test/tracking/*.test.mjs`。
 - 修改 `index.html`、`assets/js/**/*.js` 或 `shared/**/*.js` 的 Tailwind 類別後，用 `npm run build:css` 重建 `assets/css/workstation.css`。自訂樣式直接修改 [custom.css](../assets/css/custom.css)，首頁在 Tailwind 之後載入此檔。
-- `npm run typecheck`：檢查 `shared/` 共用模組 JSDoc 型別（使用專案內的 TypeScript）。
+- `npm run typecheck`：先依原設定檢查共用模組，再以 [前端設定](../jsconfig.frontend.json) 檢查整個工作站。前端開啟嚴格空值檢查，暫時允許未標註參數的隱含 any。
+- `npm run test:browser` 使用 Playwright Chromium。首次執行或升級後先安裝瀏覽器。測試使用固定時間與模擬回應，無須啟動伺服器。
 - 本機開啟 [http://localhost:8000/](http://localhost:8000/) 以桌面與手機視窗核對大盤與個股切換、44 日走勢、日期選取與匯出。
 
-[程式碼驗證 CI](../.github/workflows/ci.yml) 在推送或建立、更新 PR 時執行測試、型別檢查和 CSS 比對。僅變更每日發布檔、異常月報與稽核進度或 `data/taiex.json` 時會略過。正式追蹤清單、個股預設值與歷史追蹤期間的變更仍會觸發驗證。
+[程式碼驗證 CI](../.github/workflows/ci.yml) 在推送或建立、更新 PR 時執行測試、型別檢查、CSS 比對和桌面與手機瀏覽器驗收。僅變更每日發布檔、異常月報與稽核進度或 `data/taiex.json` 時會略過。正式追蹤清單、個股預設值與歷史追蹤期間的變更仍會觸發驗證。
 
 ### 實盤績效與歷史回測
 
@@ -48,6 +51,7 @@ node research/five-day-backtest.mjs
 | `13:00`–`16:59` | 備援工作在交易日此時段啟動時，唯讀待命至 `17:00`，再交由正式工作補收盤 |
 | `17:00`、`17:45` | 查詢證交所 OpenAPI／櫃買中心 OpenAPI（上櫃標的）／全市場收盤表／月報（個股備援 FinMind）補寫當日實際收盤與 `data/taiex.json` |
 
+- 主排程依[時段表](../scripts/tracking/slots.mjs)回推最近已到的排程。若週五收盤工作延遲至週末或週一同時段前，仍屬週五。平日休市照常跳過。舊版每日排程保留原本的日期規則。
 - 備援依實際啟動時間判斷。待命會占用 GitHub Actions 執行時間，盤前最長 3 小時、收盤最長 4 小時。測試會檢查 `standby` 的 `timeout-minutes`（目前 250 分鐘）至少涵蓋最長待命時間，並另留 10 分鐘準備環境。
 - 盤前預測必須在 `06:00:00` 起、`09:00:00` 前開始並完成；逾時留白、重跑保留已發布的原值與時間。
 - 資料部分成功時先保存成功項，缺項列入 Actions 摘要與 [每月異常紀錄](../data/tracking-incidents)。
