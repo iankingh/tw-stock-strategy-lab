@@ -1,3 +1,4 @@
+import { bindTradingClock } from './services/trading-clock.js';
 import * as calendar from '../../shared/trading-calendar.js';
 import { DEFAULT_TRACKED_STOCKS } from '../../shared/tracked-stocks.js';
 import { exportStrategyScreenshot } from '../../shared/screenshot-card.js';
@@ -50,9 +51,10 @@ export function createWorkstation(window, {
     storage, stockInfo, feedback, buttons, summaryView, chartView
   });
   const dictionary = createDictionary({
-    state, window, clockNow, storage,
+    state, window, clockNow, todayInTaipei, storage,
     onTrackingChanged: watchlist.refreshWatchlistUI,
     onNamesChanged() {
+      stockInfo.invalidateSearch();
       buttons.renderPresetButtons();
       watchlist.renderWatchlistModal();
       summaryView.renderSummaryBanner();
@@ -136,6 +138,7 @@ export function createWorkstation(window, {
     interaction.bindChart();
     controls.bindControls();
     premarket.bindPremarketRefresh();
+    bindTradingClock({ window, state, clockNow, dictionary, watchlist, premarket, market });
 
     stockInfo.updateStockSuggestions('');
     dictionary.loadTrackedStocksConfig();

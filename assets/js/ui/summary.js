@@ -63,7 +63,7 @@ export function createSummaryView({ state, document, clockNow, todayInTaipei, st
       time.textContent = `${record.time} 記錄（台灣）`;
     } else {
       const reqStatus = request?.status ?? 'loading';
-      if (reqStatus !== 'loading' && reqStatus !== 'closed' && !stockInfo.isOfficialTrackedStock(state.selectedStockCode)) {
+      if (reqStatus !== 'loading' && reqStatus !== 'closed' && !stockInfo.isOfficialTrackedStock(state.selectedStockCode, date)) {
         status.textContent = '自選觀測標的（非固定排程發布 CSV；右側預測區顯示即時模型推算）';
         return;
       }

@@ -28,6 +28,7 @@ export function createSignals({ state, window, document, todayInTaipei }) {
 
     const txTask = (async () => {
       try {
+        /** @type {ReturnType<typeof parseTxNightSummary>|null} */
         let summary = null;
         try {
           const res = await window.fetch(EXTERNAL_SIGNAL_LINKS.taifexOpenApi, { signal: timeoutSignal() });

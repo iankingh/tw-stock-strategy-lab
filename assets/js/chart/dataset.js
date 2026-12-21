@@ -59,7 +59,9 @@ export function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbS
 
   for (let f = 1; f <= forecastCount; f++) {
     const dateStr = futureDates[f - 1];
+    /** @type {import('../../../shared/indicators.js').GranvilleRuleId|null} */
     let rule = null;
+    /** @type {string|null} */
     let paPattern = null;
 
     if (f === 11) {

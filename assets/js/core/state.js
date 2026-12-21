@@ -1,5 +1,5 @@
 import * as calendar from '../../../shared/trading-calendar.js';
-import { activeTrackedCodesForDate, normalizeStockEntry } from '../../../shared/tracked-stocks.js';
+import { activeTrackedCodesForDate, normalizeStockEntry, DEFAULT_TAIEX_CONFIG } from '../../../shared/tracked-stocks.js';
 
 function trackingDateForWatchlist(clock) {
   const { date, hour } = clock();
@@ -8,16 +8,20 @@ function trackingDateForWatchlist(clock) {
   return day;
 }
 
-export function officialStockEntries(entries, clock) {
-  const active = new Set(activeTrackedCodesForDate(entries, trackingDateForWatchlist(clock), null));
-  return entries.filter(entry => active.has(entry.code));
+export function refreshOfficialStocks(state, clock) {
+  const date = trackingDateForWatchlist(clock);
+  const config = { version: 1, stocks: state.officialStocks, taiex: state.taiexConfig };
+  state.officialCodeSet = new Set(activeTrackedCodesForDate(config, date));
+  if (!state.hasCustomWatchlist) {
+    state.watchlist = config.stocks.filter(entry => state.officialCodeSet.has(entry.code))
+      .map(entry => ({ ...entry }));
+  }
 }
 
 export function createState(initialStocks, clock) {
   const initialTrackedEntries = initialStocks.map(entry => normalizeStockEntry(entry));
   const stockPresets = Object.fromEntries(initialTrackedEntries.map(entry => [entry.code, entry]));
-  const active = officialStockEntries(initialTrackedEntries, clock);
-  return {
+  const state = {
     stockPresets,
     selectedStockCode: 'TAIEX',
     stockNames: {},
@@ -28,8 +32,9 @@ export function createState(initialStocks, clock) {
     twseLatestQuotes: {},
     twseSnapshotLoaded: false,
     officialStocks: initialTrackedEntries.map(entry => ({ ...entry })),
-    officialCodeSet: new Set(['TAIEX', ...active.map(e => e.code)]),
-    watchlist: active.map(entry => ({ ...entry })),
+    taiexConfig: DEFAULT_TAIEX_CONFIG,
+    officialCodeSet: new Set(),
+    watchlist: [],
     hasCustomWatchlist: false,
     liveCandlesMap: {},
     manualPrices: { RECENT_FORECAST: {}, FULL_CYCLE: {} },
@@ -64,7 +69,9 @@ export function createState(initialStocks, clock) {
       txNight: null,
       txStatus: 'idle'
     },
-    chartData: [],
+    chartData: /** @type {import('../../../shared/indicators.js').ChartCandle[]} */ ([]),
     currentBarIndex: 55
   };
+  refreshOfficialStocks(state, clock);
+  return state;
 }

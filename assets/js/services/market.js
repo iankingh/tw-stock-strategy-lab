@@ -20,7 +20,7 @@ export function createMarket({ state, window, todayInTaipei, rebuildAndRenderAll
 
   function buildCandleFromTwseQuote(quote, today) {
     if (!quote || !Number.isFinite(quote.close) || quote.close <= 0) return null;
-    if (!quote.date || !/^\d{4}-\d{2}-\d{2}$/.test(quote.date) || quote.date > today) return null;
+    if (!calendar.isQuoteDate(quote.date, today)) return null;
     const rawDate = quote.date;
     const close = Number(quote.close);
     const open = Number.isFinite(quote.open) && quote.open > 0 ? Number(quote.open) : close;
@@ -81,7 +81,7 @@ export function createMarket({ state, window, todayInTaipei, rebuildAndRenderAll
       const candles = new Map();
       const today = todayInTaipei();
       for (const row of rows) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) || (!index && String(row.stock_id) !== code) || row.date > today) continue;
+        if ((!index && String(row.stock_id) !== code) || !calendar.isQuoteDate(row.date, today)) continue;
         const open = Number(row.open);
         const high = Number(index ? row.high : row.max);
         const low = Number(index ? row.low : row.min);

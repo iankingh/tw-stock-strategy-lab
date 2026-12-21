@@ -6,7 +6,7 @@ GitHub Pages 在同源提供 `data/` 裡的已發布資料。瀏覽器直接向�
 
 | API 或使用位置 | 維護方與目的端點 | 傳送資料與認證 | 無法取得時 |
 | --- | --- | --- | --- |
-| `TWSE-SNAPSHOT` | 臺灣證券交易所 `https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | 公開 GET，無查詢參數或金鑰。 | 沿用既有股名及行情，略過這個收盤快照。 |
+| `TWSE-SNAPSHOT` | 臺灣證券交易所 `https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | 公開 GET，無查詢參數或金鑰。 | 啟動與備援共用進行中的請求。略過無日期、無效日期、休市日、未來日期及早於快取的報價。請求失敗後可重試。 |
 | `FM-NAMES` | FinMind `https://api.finmindtrade.com/api/v4/data` | 公開 GET，`dataset=TaiwanStockInfo`，無權杖。 | 保留快取、站內靜態檔與內建字典可用資料。 |
 | `STOCK-BARS` | FinMind 同一端點 | 公開 GET，`dataset=TaiwanStockPrice`、股票代號、起日，無權杖。 | 嘗試採用證交所收盤快照。無快照時顯示查無資料或行情載入失敗狀態。 |
 | `TRUMP-REPORT` | Trump Code 報表維護者，GitHub Raw `https://raw.githubusercontent.com/sstklen/trump-code/main/data/daily_report.json` | 公開 GET，無查詢參數或金鑰。 | 顯示摘要暫缺，仍可開啟公開觀測站。 |

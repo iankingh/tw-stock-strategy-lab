@@ -1,12 +1,27 @@
-import { BUILTIN_STOCK_NAMES, resolveStockMeta, searchStockSuggestions } from '../../../shared/stock-dict.js';
+import { activeTrackedCodesForDate } from '../../../shared/tracked-stocks.js';
+import { BUILTIN_STOCK_NAMES, resolveStockMeta, createStockSearch } from '../../../shared/stock-dict.js';
 import { formatStockLabel, escapeHtmlAttr } from './format.js';
 
 export function createStockInfo({ state, document }) {
+  let searchIndex;
+  function invalidateSearch() {
+    searchIndex = undefined;
+  }
+
+  function search(text, limit) {
+    searchIndex ??= createStockSearch({
+      customNames: state.stockNames, presets: getPresetsMap(), dynamicDict: state.dynamicStockDict
+    });
+    return searchIndex(text, limit);
+  }
+
   function isMarketIndex() {
     return state.selectedStockCode === 'TAIEX';
   }
 
-  function isOfficialTrackedStock(code = state.selectedStockCode) {
+  function isOfficialTrackedStock(code = state.selectedStockCode, date = '') {
+    // 導覽列在 17:00 切換，今日盤前核對仍依發布日判斷。
+    if (date) return activeTrackedCodesForDate({ version: 1, stocks: state.officialStocks, taiex: state.taiexConfig }, date).includes(code);
     return state.officialCodeSet.has(code);
   }
 
@@ -108,12 +123,7 @@ export function createStockInfo({ state, document }) {
     }
 
     // 格式 3：直接輸入中文股名或關鍵字（如「聯發科」、「元大台灣50」）
-    const suggestions = searchStockSuggestions(text, {
-      customNames: state.stockNames,
-      presets: getPresetsMap(),
-      dynamicDict: state.dynamicStockDict,
-      limit: 12
-    });
+    const suggestions = search(text, 12);
     if (Array.isArray(suggestions) && suggestions.length > 0) {
       const lower = text.toLowerCase();
       const best = suggestions.find(item => item.name === text || item.name?.toLowerCase() === lower) || suggestions[0];
@@ -134,21 +144,8 @@ export function createStockInfo({ state, document }) {
     if (!datalist) return;
     const trimmed = String(query ?? '').trim();
     const suggestions = trimmed
-      ? searchStockSuggestions(trimmed, {
-          customNames: state.stockNames,
-          presets: getPresetsMap(),
-          dynamicDict: state.dynamicStockDict,
-          limit: 12
-        })
-      : [
-          ...state.watchlist.slice(0, 6).map(item => getStockMeta(item.code)),
-          ...searchStockSuggestions('00', {
-            customNames: state.stockNames,
-            presets: getPresetsMap(),
-            dynamicDict: state.dynamicStockDict,
-            limit: 6
-          })
-        ];
+      ? search(trimmed, 12)
+      : [...state.watchlist.slice(0, 6).map(item => getStockMeta(item.code)), ...search('00', 6)];
     const seen = new Set();
     const optionsHtml = [];
     for (const item of suggestions || []) {
@@ -162,6 +159,7 @@ export function createStockInfo({ state, document }) {
   }
 
   return {
+    invalidateSearch,
     isMarketIndex,
     isOfficialTrackedStock,
     isInWatchlist,

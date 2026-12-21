@@ -1,6 +1,9 @@
+import { isQuoteDate } from '../../../shared/trading-calendar.js';
 import { computePriceDelta, formatPriceDelta } from '../../../shared/indicators.js';
 import { CALENDAR_UNAVAILABLE } from '../core/constants.js';
 import { safeNumber } from '../core/format.js';
+
+/** @typedef {{price:number, date:string, source:string, change:number|null, changePct:number|null}} RecordedClose */
 
 export function createCandleInfo({ state, document, stockInfo }) {
   function renderChartDataSource() {
@@ -104,10 +107,11 @@ export function createCandleInfo({ state, document, stockInfo }) {
   }
 
   function findRecordedClose(rows, today, code) {
+    /** @type {RecordedClose|null} */
     let latest = null;
     for (const row of rows) {
       const price = Number(row.actual_close);
-      if (row.stock_id !== code || !/^\d{4}-\d{2}-\d{2}$/.test(row.trade_date) || row.trade_date > today ||
+      if (row.stock_id !== code || !isQuoteDate(row.trade_date, today) ||
           !Number.isFinite(price) || price <= 0 || (latest && row.trade_date <= latest.date)) continue;
       const previous = safeNumber(row.previous_close);
       const delta = computePriceDelta(price, previous);
@@ -125,7 +129,8 @@ export function createCandleInfo({ state, document, stockInfo }) {
   function latestCloseForStock(today, code = state.selectedStockCode) {
     const isIndex = code === 'TAIEX';
     const history = state.liveCandlesMap[code] ?? [];
-    const last = history.findLast(bar => bar.date.replaceAll('/', '-') <= today);
+    const last = history.findLast(bar => isQuoteDate(bar.date.replaceAll('/', '-'), today));
+    /** @type {RecordedClose|null} */
     let latest = null;
     if (last) {
       const prevClose = safeNumber(history[history.indexOf(last) - 1]?.close);
@@ -140,8 +145,8 @@ export function createCandleInfo({ state, document, stockInfo }) {
     }
     const twseQuote = !isIndex ? state.twseLatestQuotes[code] : null;
     if (twseQuote && Number.isFinite(twseQuote.close) && twseQuote.close > 0) {
-      const quoteDate = twseQuote.date && /^\d{4}-\d{2}-\d{2}$/.test(twseQuote.date) ? twseQuote.date : today;
-      if (quoteDate <= today && (!latest || quoteDate > latest.date || (quoteDate === latest.date && latest.change === null))) {
+      const quoteDate = twseQuote.date;
+      if (isQuoteDate(quoteDate, today) && (!latest || quoteDate > latest.date || (quoteDate === latest.date && latest.change === null))) {
         const impliedPrev = Number.isFinite(twseQuote.change)
           ? twseQuote.close - twseQuote.change
           : safeNumber(history.findLast(b => b.date.replaceAll('/', '-') < quoteDate)?.close);

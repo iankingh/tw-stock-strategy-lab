@@ -4,6 +4,8 @@
 
 `TRACKING-JSON` 和 `TRACKING-CSV` 提供工作站與排程的正式清單。[研究標的](../../research/inputs/symbols.json)僅供歷史回測及封存行情下載使用，首頁不會讀取。
 
+[工作站時鐘](../../assets/js/services/trading-clock.js)在台灣時間 17:00、午夜或重新取得焦點發現跨時段時，重讀 `TRACKING-JSON`、`TRACKING-CSV` 和 `TWSE-SNAPSHOT`。近期走勢同步更新盤前 CSV，未手動校正時重查目前標的日 K。
+
 | 頁面 | 觸發動作 | API | 方法與路徑 | 程式入口 |
 | --- | --- | --- | --- | --- |
 | `/` 首頁 | 進入首頁（模組載入） | `STOCK-DEFAULTS` | `GET ./data/stock-defaults.json` | [`stocks/normalize.js`](../../shared/stocks/normalize.js) |

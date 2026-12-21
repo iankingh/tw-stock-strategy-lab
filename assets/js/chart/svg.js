@@ -1,4 +1,7 @@
-import { GRANVILLE_RULES_INFO, chartPadLeft, chartPadRight, indexChartPadRight, colors } from '../core/constants.js';
+import { chartLayout } from './layout.js';
+import { drawPriceLayers, drawMacd } from './layers.js';
+import { drawRuleMarkers } from './markers.js';
+import { GRANVILLE_RULES_INFO, chartPadRight, indexChartPadRight, colors } from '../core/constants.js';
 import { formatIndicator, formatPercent, dailyChangeColor } from '../core/format.js';
 
 export function createChartView({ state, window, document, stockInfo, candleInfo }) {
@@ -61,76 +64,19 @@ export function createChartView({ state, window, document, stockInfo, candleInfo
     const stockHeading = hud.querySelector?.('[data-stock-heading]');
     if (stockHeading) stockHeading.textContent = stock.name && stock.name !== stock.code ? `${stock.code} (${stock.name})` : stock.code;
 
-    // SVG 座標尺寸計算
-    const width = Math.max(240, svgEl.clientWidth || 1000);
-    const compact = width < 580;
-    const expanded = document.getElementById('chart-panel').classList.contains?.('expanded');
-    const mainHeight = expanded ? Math.max(260, window.innerHeight - (compact ? 420 : 380)) : compact ? 245 : 355;
-    const macdHeight = state.filters.macd ? (compact ? 86 : 116) : 0;
-    const bottomAxisHeight = 42;
-    const totalHeight = mainHeight + macdHeight + bottomAxisHeight;
-    const padLeft = chartPadLeft;
-    const padRight = getChartPadRight();
-    const padTop = 28;
-    const padBottom = 20;
-    const plotWidth = width - padLeft - padRight;
-    const plotHeight = mainHeight - padTop - padBottom;
-
+    const isIndex = stockInfo.isMarketIndex();
+    const layout = chartLayout({
+      chartData, currentBarIndex, filters: state.filters, isIndex, padRight: getChartPadRight(),
+      width: Math.max(240, svgEl.clientWidth || 1000), viewportHeight: window.innerHeight,
+      expanded: document.getElementById('chart-panel').classList.contains?.('expanded')
+    });
+    const { width, compact, mainHeight, totalHeight, padLeft, padRight,
+      getX, getY, xTicks, yTicks, todayX, forecastWidth } = layout;
     svgEl.setAttribute?.('viewBox', `0 0 ${width} ${totalHeight}`);
-
-    let minPrice = Infinity;
-    let maxPrice = -Infinity;
-    chartData.forEach((bar) => {
-      const prices = [bar.low, bar.high];
-      if (state.filters.bollinger) prices.push(bar.bbLower, bar.bbUpper);
-      if (state.filters.granville) prices.push(bar.ma20);
-      if (state.filters.showMA60) prices.push(bar.ma60);
-      const valid = prices.filter(Number.isFinite);
-      minPrice = Math.min(minPrice, ...valid);
-      maxPrice = Math.max(maxPrice, ...valid);
-    });
-    const padding = Math.max((maxPrice - minPrice) * 0.13, maxPrice * 0.005, 0.01);
-    const yMin = minPrice - padding;
-    const yMax = maxPrice + padding;
-
-    const getY = (price) => padTop + plotHeight - ((price - yMin) / (yMax - yMin)) * plotHeight;
-    const getX = (idx) => padLeft + ((idx + 0.5) / chartData.length) * plotWidth;
-
-    const yTicks = [];
-    for (let i = 0; i <= 6; i++) {
-      const val = yMin + ((yMax - yMin) / 6) * i;
-      yTicks.push({ value: val.toFixed(stockInfo.isMarketIndex() ? 2 : 1), y: getY(val) });
-    }
-
-    const macdTop = mainHeight + 22;
-    const macdPlotHeight = macdHeight - 32;
-    let maxMacd = 0.01;
-    chartData.forEach((d) => {
-      maxMacd = Math.max(maxMacd, Math.abs(d.dif), Math.abs(d.dea), Math.abs(d.macdHist));
-    });
-    maxMacd *= 1.25;
-    const macdZeroY = macdTop + macdPlotHeight / 2;
-    const getMacdY = (val) => macdZeroY - (val / maxMacd) * (macdPlotHeight / 2);
-
-    // 不重疊 X 軸時間刻度
-    const xTicks = [];
-    let lastTickX = -999;
-    const stepCount = Math.max(1, Math.ceil(chartData.length / (compact ? 3 : 6)));
-    for (let i = 0; i < chartData.length; i++) {
-      const x = getX(i);
-      const isCandidate = i % stepCount === 0 || i === currentBarIndex || i === chartData.length - 1;
-      if (isCandidate && x - lastTickX >= (compact ? 65 : 102) && x <= width - padRight - 30 && x >= padLeft + 28) {
-        xTicks.push({ index: i, date: chartData[i].date, isToday: i === currentBarIndex, x });
-        lastTickX = x;
-      }
-    }
-
-    const todayX = getX(currentBarIndex) + plotWidth / chartData.length / 2;
-    const forecastWidth = Math.max(0, width - padRight - todayX);
     const lastBar = chartData.at(-1);
     const hasForecast = lastBar.isForecast;
 
-    let svgParts = [];
+    const svgParts = [];
 
     // Defs
     svgParts.push(`
@@ -167,152 +113,9 @@ export function createChartView({ state, window, document, stockInfo, candleInfo
     });
     svgParts.push(`<text x="${width - 12}" y="16" fill="#cbd5e1" font-size="11" font-weight="bold" text-anchor="end">${stockInfo.isMarketIndex() ? '指數（點）' : '股價 (TWD)'}</text>`);
 
-    const indicatorPoints = (key) => chartData.flatMap((bar, index) =>
-      Number.isFinite(bar[key]) ? [`${getX(index)},${getY(bar[key])}`] : []
-    );
-
-    // 布林通道帶
-    if (state.filters.bollinger) {
-      const upperPts = indicatorPoints('bbUpper');
-      const lowerPts = indicatorPoints('bbLower');
-      if (upperPts.length > 1) {
-        const polyPts = [...upperPts, ...[...lowerPts].reverse()].join(' ');
-        svgParts.push(`
-        <g>
-          <polygon points="${polyPts}" fill="url(#bbFillGrad)" />
-          <polyline fill="none" stroke="${colors.bbBand}" stroke-width="1.2" stroke-opacity="0.7" points="${upperPts.join(' ')}" />
-          <polyline fill="none" stroke="${colors.bbBand}" stroke-width="1.2" stroke-opacity="0.7" points="${lowerPts.join(' ')}" />
-        </g>
-      `);
-      }
-    }
-
-    if (state.filters.showMA60 && (state.maPeriod !== 60 || !state.filters.granville)) {
-      const points = indicatorPoints('ma60');
-      if (points.length > 1) {
-        svgParts.push(`<polyline fill="none" stroke="${colors.ma60}" stroke-width="1.8" stroke-dasharray="4,3" points="${points.join(' ')}" />`);
-      }
-    }
-    if (state.filters.granville) {
-      const points = indicatorPoints('ma20');
-      if (points.length > 1) {
-        svgParts.push(`<polyline fill="none" stroke="${colors.ma20}" stroke-width="2.8" points="${points.join(' ')}" />`);
-      }
-    }
-
-    // K 線 (Candlesticks)
-    const candleWidth = Math.min(plotWidth / chartData.length * 0.86, Math.max(3.8, (plotWidth / chartData.length) * 0.62));
-    chartData.forEach((d, i) => {
-      const x = getX(i);
-      const up = d.close >= d.open;
-      const cColor = up ? colors.up : colors.down;
-      const highY = getY(d.high);
-      const lowY = getY(d.low);
-      const bodyTop = getY(Math.max(d.open, d.close));
-      const bodyBottom = getY(Math.min(d.open, d.close));
-      const bodyH = Math.max(2.5, bodyBottom - bodyTop);
-      const isSelectedRule = d.rule && d.index === activeCandle.index;
-
-      svgParts.push('<g>');
-      if (state.filters.priceAction && d.rule) {
-        svgParts.push(`
-        <circle cx="${x}" cy="${up ? lowY + 4 : highY - 4}" r="${isSelectedRule ? 7 : 4}"
-          fill="${up ? colors.upBg : colors.downBg}"
-          stroke="${isSelectedRule ? '#fbbf24' : cColor}"
-          stroke-width="${isSelectedRule ? '2' : '1'}" />
-      `);
-      }
-      svgParts.push(`
-      <line x1="${x}" y1="${highY}" x2="${x}" y2="${lowY}" stroke="${cColor}" stroke-width="1.3" stroke-opacity="${d.isForecast ? 0.8 : 1}" />
-      <rect x="${x - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyH}" fill="${cColor}" fill-opacity="${d.isForecast ? 0.76 : 1}" rx="0.8" />
-    </g>`);
-    });
-
-    // 買賣點價格對齊收盤刻度，標籤只沿水平方向避讓。
-    if (state.filters.granville) {
-      const labels = [];
-      const leaders = [];
-      const markers = [];
-      const signals = chartData.filter(bar => GRANVILLE_RULES_INFO[bar.rule])
-        .map(bar => ({ bar, x: getX(bar.index), y: getY(bar.close) }));
-      // 手機先保留基準、鎖定日與鄰近訊號，游標移動不改變排版。
-      const priority = bar => {
-        if (bar.index === currentBarIndex) return -2;
-        if (!compact) return 0;
-        if (bar.date === state.selectedBarDate) return -1;
-        return Math.abs(bar.index - currentBarIndex);
-      };
-      signals.sort((a, b) => priority(a.bar) - priority(b.bar));
-      for (const { bar, x, y } of signals) {
-        const isBuy = GRANVILLE_RULES_INFO[bar.rule].type === 'BUY';
-        const offset = isBuy ? 1 : -1;
-        const priceText = stockInfo.isMarketIndex()
-          ? Math.round(bar.close).toLocaleString('zh-TW')
-          : bar.close.toFixed(2);
-        const markerText = `${bar.rule} ${priceText}`;
-        const halfWidth = Math.max(23, Math.ceil((markerText.length * 6.4 + 8) / 2));
-        const minX = padLeft + halfWidth + 2;
-        const maxX = width - padRight - halfWidth - 2;
-        const preferredX = x + offset * (halfWidth + 8);
-        const blocked = [
-          ...signals.filter(point => Math.abs(point.y - y) < 14)
-            .map(point => ({ left: point.x - halfWidth - 5, right: point.x + halfWidth + 5 })),
-          ...labels.filter(label => Math.abs(label.y - y) < 20)
-            .map(label => ({ left: label.x - label.halfWidth - halfWidth - 6, right: label.x + label.halfWidth + halfWidth + 6 }))
-        ];
-        const labelX = [preferredX, minX, maxX, ...blocked.flatMap(({ left, right }) => [left, right])]
-          .sort((a, b) => Math.abs(a - preferredX) - Math.abs(b - preferredX))
-          .find(candidate => candidate >= minX && candidate <= maxX &&
-            !blocked.some(({ left, right }) => candidate > left && candidate < right));
-        const color = bar.index === activeCandle.index ? '#fbbf24' : isBuy ? colors.upBorder : colors.downBorder;
-        const attributes = `data-bar-index="${bar.index}" data-rule="${bar.rule}" data-price="${bar.close}" data-date="${bar.date}" class="cursor-pointer"`;
-        if (labelX === undefined || (compact && labels.length >= 4)) {
-          markers.push(`<circle ${attributes} cx="${x}" cy="${y}" r="4" fill="${color}" />`);
-          continue;
-        }
-        labels.push({ x: labelX, y, halfWidth });
-        const labelEdge = labelX - Math.sign(labelX - x) * halfWidth;
-        leaders.push(`<line x1="${x}" y1="${y}" x2="${labelEdge}" y2="${y}" stroke="${color}" />`);
-        markers.push(`
-        <g ${attributes}>
-          <circle cx="${x}" cy="${y}" r="3" fill="${color}" />
-          <rect x="${labelX - halfWidth}" y="${y - 9}" width="${2 * halfWidth}" height="18" rx="4" fill="#0f172a" stroke="${color}" />
-          <text x="${labelX}" y="${y + 4}" fill="#f8fafc" font-size="10.5" font-family="monospace" text-anchor="middle">${markerText}</text>
-        </g>
-      `);
-      }
-      svgParts.push(`<g pointer-events="none">${leaders.join('')}</g>`, ...markers);
-    }
-
-    // 下方 MACD 面板
-    if (state.filters.macd) {
-      const barW = (plotWidth / chartData.length) * 0.6;
-      const macdBarsHtml = chartData
-        .map((d, i) => {
-          const x = getX(i);
-          const y = getMacdY(d.macdHist);
-          const barColor = d.macdHist >= 0 ? colors.up : colors.down;
-          return `<rect x="${x - barW / 2}" y="${Math.min(y, macdZeroY)}" width="${barW}" height="${Math.max(1.5, Math.abs(y - macdZeroY))}" fill="${barColor}" fill-opacity="0.65" />`;
-        })
-        .join('');
-
-      const difPts = chartData.map((d, i) => `${getX(i)},${getMacdY(d.dif)}`).join(' ');
-      const deaPts = chartData.map((d, i) => `${getX(i)},${getMacdY(d.dea)}`).join(' ');
-
-      svgParts.push(`
-      <g>
-        <line x1="${padLeft}" y1="${mainHeight}" x2="${width - padRight}" y2="${mainHeight}" stroke="#334155" stroke-width="1.5" />
-        <text x="${padLeft + 6}" y="${macdTop - 4}" fill="#cbd5e1" font-size="10.5" font-weight="bold">
-          MACD (12,26,9) · DIF ${stockInfo.isMarketIndex() ? formatIndicator(activeCandle.dif) : activeCandle.dif} / DEA ${stockInfo.isMarketIndex() ? formatIndicator(activeCandle.dea) : activeCandle.dea}
-        </text>
-        <line x1="${padLeft}" y1="${macdZeroY}" x2="${width - padRight}" y2="${macdZeroY}" stroke="#475569" stroke-width="1" stroke-dasharray="3,3" />
-        <text x="${width - padRight + 8}" y="${macdZeroY + 4}" fill="#94a3b8" font-size="10" font-family="monospace">0.00</text>
-        ${macdBarsHtml}
-        <polyline fill="none" stroke="#e879f9" stroke-width="1.6" points="${difPts}" />
-        <polyline fill="none" stroke="#38bdf8" stroke-width="1.5" points="${deaPts}" />
-      </g>
-    `);
-    }
+    drawPriceLayers(svgParts, layout, state, activeCandle);
+    if (state.filters.granville) drawRuleMarkers(svgParts, layout, state, activeCandle, isIndex);
+    if (state.filters.macd) drawMacd(svgParts, layout, chartData, activeCandle, isIndex);
 
     // 底部不重疊 X 軸時間刻度
     svgParts.push(`<line x1="${padLeft}" y1="${totalHeight - 34}" x2="${width - padRight}" y2="${totalHeight - 34}" stroke="#334155" stroke-width="1" />`);

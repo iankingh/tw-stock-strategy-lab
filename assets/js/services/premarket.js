@@ -19,6 +19,9 @@ export function createPremarket({
     const preserveExisting = silent && sameStockAndDate && state.premarket?.status === 'ready';
     const requestId = ++premarketRequestId;
     const cachedClose = state.premarket?.code === code ? state.premarket.close : null;
+    /** @type {{code:string, date:string, status:'closed'|'loading'|'ready'|'error',
+     * record:ReturnType<typeof findPremarketRecord>, actualClose:number|null, previousClose:number|null,
+     * delta:ReturnType<typeof computePriceDelta>, close:import('../chart/candles.js').RecordedClose|null}} */
     const request = {
       code,
       date,
