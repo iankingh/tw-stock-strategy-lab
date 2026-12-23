@@ -120,4 +120,11 @@ test('異常月報快速切月後忽略舊請求，跨年仍可選取上月', as
   assert.doesNotMatch(incApp.document.getElementById('incidents-table-container').innerHTML, /DEC/);
   const months2027 = incApp.incidents.getIncidentMonths('2027-06-01');
   assert.ok(months2027.includes('2026-12'));
+  assert.match(incApp.document.getElementById('incidents-table-container').innerHTML, /<thead[^>]*><tr><th/);
+
+  let fetchedBad = false;
+  incApp.window.fetch = async () => { fetchedBad = true; return { ok: false, status: 404 }; };
+  await incApp.incidents.loadIncidentsReport('../2026-11');
+  assert.equal(fetchedBad, false);
+  assert.equal(incApp.state.incidents.status, 'error');
 });

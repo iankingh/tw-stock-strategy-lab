@@ -59,8 +59,13 @@ export function createIncidents({ state, window, document, todayInTaipei }) {
   }
 
   async function loadIncidentsReport(month) {
-    const targetMonth = month || state.incidents.month || todayInTaipei().slice(0, 7);
+    const targetMonth = String(month || state.incidents.month || todayInTaipei().slice(0, 7));
     const reqId = ++state.incidents.requestId;
+    if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
+      state.incidents.status = 'error';
+      renderIncidentsModal();
+      return;
+    }
     state.incidents.month = targetMonth;
     state.incidents.status = 'loading';
     renderIncidentsModal();
@@ -192,7 +197,7 @@ export function createIncidents({ state, window, document, todayInTaipei }) {
 
     tableContainer.innerHTML = `
     <table class="w-full border-collapse text-xs">
-      <thead class="bg-slate-900/80">${thead}</thead>
+      <thead class="bg-slate-900/80"><tr>${thead}</tr></thead>
       <tbody>${tbody}</tbody>
     </table>
   `;

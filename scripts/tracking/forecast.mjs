@@ -40,6 +40,25 @@ async function forecastFor(stock, previous, persist, expected) {
   };
 }
 
+const FORECAST_CONCURRENCY = 3;
+
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      try {
+        results[index] = { status: 'fulfilled', value: await worker(items[index], index) };
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runWorker));
+  return results;
+}
+
 export async function collectForecasts(date, targets, persist = true) {
   if (!targets.length) return [];
   const previous = await previousTradingDate(date);
@@ -47,7 +66,7 @@ export async function collectForecasts(date, targets, persist = true) {
   if (expected) {
     while (expected.length < 21) expected.unshift(await previousTradingDate(expected[0]));
   }
-  const results = await Promise.allSettled(targets.map(symbol => forecastFor(symbol, previous, persist, expected)));
+  const results = await mapWithConcurrency(targets, FORECAST_CONCURRENCY, symbol => forecastFor(symbol, previous, persist, expected));
   const forecasts = [];
   const errors = [];
   for (const [i, result] of results.entries()) {

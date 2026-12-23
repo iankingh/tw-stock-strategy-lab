@@ -53,15 +53,28 @@ const monthlyQuotes = new Map();
 const calendarUrl = 'https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule';
 export const { shiftDate, taipeiClock } = tradingCalendar;
 
-async function getJSON(url, params = {}) {
+const retryableStatus = status => status === 429 || status >= 500;
+
+async function getJSON(url, params = {}, { retries = 3, baseDelayMs = 400 } = {}) {
   const endpoint = new URL(url);
   endpoint.search = new URLSearchParams(params);
-  const response = await fetch(endpoint, {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(20_000)
-  });
-  if (!response.ok) throw new Error(`${endpoint.hostname} HTTP ${response.status}`);
-  return response.json();
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await fetch(endpoint, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(20_000)
+      });
+      if (response.ok) return await response.json();
+      lastError = new Error(`${endpoint.hostname} HTTP ${response.status}`);
+      if (!retryableStatus(response.status) || attempt === retries) throw lastError;
+    } catch (error) {
+      if (error === lastError || attempt === retries) throw error;
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, baseDelayMs * 2 ** attempt));
+  }
+  throw lastError;
 }
 
 async function loadCalendar(year) {

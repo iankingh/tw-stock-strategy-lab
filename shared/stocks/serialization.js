@@ -9,7 +9,10 @@ import { parseTrackedStocksConfig } from './config.js';
  */
 export function escapeCSVCell(value) {
   if (value === null || value === undefined) return '';
-  const text = String(value);
+  const raw = String(value);
+  const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(raw) && !/^[+-]?\d+(?:\.\d+)?$/.test(raw)
+    ? `'${raw}`
+    : raw;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

@@ -83,9 +83,12 @@ test('行情與稽核共用發布步驟，驗證模式不提交，推送後才�
   assert.equal(publish(daily.jobs.record).with.kind, 'prices');
   assert.match(publish(daily.jobs.record).if, /!cancelled\(\).*inputs.mode != 'verify'/);
   assert.equal(publish(incidents.jobs.audit).with.kind, 'incidents');
+  assert.deepEqual(incidents.permissions, { contents: 'read' });
+  assert.deepEqual(incidents.jobs.audit.permissions, { actions: 'read', contents: 'write', pages: 'write' });
   const action = await load('actions/publish-tracking/action.yml');
   const [save, pages] = action.runs.steps;
   assert.match(save.run, /git push origin HEAD:main[\s\S]+changed=true/);
+  assert.match(save.run, /git rebase --abort \|\| true/);
   assert.match(pages.if, /steps.save.outputs.changed == 'true'/);
   assert.equal(pages['continue-on-error'], true);
 });
