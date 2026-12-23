@@ -23,6 +23,10 @@ export function createWatchlistFiles({
   }
 
   function applyWatchlistImport(entries, mode = 'merge') {
+    if (mode === 'replace') {
+      state.stockNames = {};
+      stockInfo.invalidateSearch();
+    }
     const keep = mode === 'merge' ? state.watchlist : [];
     const existing = new Set(keep.map(item => item.code));
     const additions = entries.filter(item => !existing.has(item.code)).map(entry => {

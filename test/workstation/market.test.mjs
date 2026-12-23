@@ -285,6 +285,15 @@ test('證交所單日備援在圖表與側欄顯示來源和漲跌', async () =>
   assert.match(app.document.getElementById('chart-top-hud').innerHTML, /證交所 OpenAPI 日 K（基準）/);
   assert.match(app.document.getElementById('chart-top-hud').innerHTML, /\+1\.20 \(\+4\.26%\)/);
   assert.match(app.document.getElementById('checklist-date-subtitle').textContent, /\+1\.20 \(\+4\.26%\)/);
+
+  // 手動校正單日證交所 OpenAPI 價格時，應以原昨收（29.40 - 1.20 = 28.20）計算漲跌，而非被覆寫價污染
+  app.state.manualPrices.RECENT_FORECAST['2399'] = 35;
+  app.rebuildAndRenderAll();
+  const manualBar = app.state.chartData[0];
+  assert.equal(manualBar.source, 'manual');
+  assert.equal(manualBar.close, 35);
+  assert.equal(manualBar.change, 6.8);
+  assert.equal(manualBar.changePct, 24.11);
 });
 
 test('全週期示範在證交所快照到達後重繪基準價', async () => {

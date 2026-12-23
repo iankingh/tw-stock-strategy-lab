@@ -35,7 +35,7 @@ export function createFeedback({ window, document }) {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   }
 
   return { showToast, triggerBlobDownload };

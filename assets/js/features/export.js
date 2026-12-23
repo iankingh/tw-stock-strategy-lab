@@ -39,7 +39,7 @@ export function createDownloads({
       ];
     });
 
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.map(escapeCSVCell).join(','))].join('\n');
+    const csvContent = '\uFEFF' + [headers.map(escapeCSVCell).join(','), ...rows.map((r) => r.map(escapeCSVCell).join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     const filePrefix = formatStockFilePrefix(stock.code, stock.name);
     feedback.triggerBlobDownload(blob, `${filePrefix}_葛蘭碧2個月預測報表.csv`);

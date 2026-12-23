@@ -15,9 +15,11 @@ import { indexStart, summary, trackingSymbols } from './context.mjs';
 
 export async function officialCloses(date, targets, preferLatest, allowFinMind, persist = true) {
   const stocks = targets.filter(code => code !== 'TAIEX');
+  const tpexStocks = stocks.filter(code => trackingMarket(code) === 'tpex');
+  const twseStocks = stocks.filter(code => trackingMarket(code) !== 'tpex');
   const sourceErrors = [];
   let latest = new Map();
-  if (preferLatest && stocks.length) {
+  if (preferLatest && twseStocks.length) {
     latest = await latestTWSEPrices(date).catch((error) => {
       sourceErrors.push(`- 證交所最新行情 OpenAPI：${error.message}`);
       return new Map();
@@ -25,8 +27,7 @@ export async function officialCloses(date, targets, preferLatest, allowFinMind, 
   }
 
   let tpexLatest = new Map();
-  const tpexTargets = stocks.filter(code => trackingMarket(code) === 'tpex');
-  if (tpexTargets.length) {
+  if (preferLatest && tpexStocks.length) {
     tpexLatest = await latestTPExPrices(date).catch((error) => {
       sourceErrors.push(`- 櫃買中心最新行情 OpenAPI：${error.message}`);
       return new Map();
@@ -34,33 +35,34 @@ export async function officialCloses(date, targets, preferLatest, allowFinMind, 
   }
 
   let daily = new Map();
-  const missing = stocks.filter(code => !latest.has(code) && !tpexLatest.has(code));
-  if (missing.length) {
+  const missingTwse = twseStocks.filter(code => !latest.has(code));
+  if (missingTwse.length) {
     try {
       daily = await datedTWSEPrices(date);
-      const found = missing.filter(code => daily.has(code));
-      await summary(`${date} 證交所每日收盤行情取得 ${found.length}/${missing.length} 檔個股。`);
+      const found = missingTwse.filter(code => daily.has(code));
+      await summary(`${date} 證交所每日收盤行情取得 ${found.length}/${missingTwse.length} 檔個股。`);
     } catch (error) {
       await summary(`${date} 證交所每日收盤行情：${error.message}。轉查個股月報。`);
     }
   }
   const results = [];
   for (const stock of targets) {
-    let close = latest.get(stock) ?? tpexLatest.get(stock) ?? daily.get(stock);
-    let source = 'TWSE';
+    const isTpex = stock !== 'TAIEX' && trackingMarket(stock) === 'tpex';
+    let close = isTpex ? tpexLatest.get(stock) : (latest.get(stock) ?? daily.get(stock));
+    let source = isTpex ? 'TPEx' : 'TWSE';
     if (stock === 'TAIEX') {
       const bars = await barsThrough(date, persist).catch(error => {
         sourceErrors.push(`- ${trackingLabel(stock)} 證交所大盤月報：${error.message}`);
         return [];
       });
       close = bars.find(bar => bar.date === date)?.close;
-    } else if (close === undefined) {
+    } else if (close === undefined && !isTpex) {
       close = await historicalTWSEClose(stock, date).catch((error) => {
         sourceErrors.push(`- ${trackingLabel(stock)} 證交所個股月報：${error.message}`);
         return undefined;
       });
     }
-    if (stock !== 'TAIEX' && close === undefined && allowFinMind) {
+    if (stock !== 'TAIEX' && close === undefined && (allowFinMind || isTpex)) {
       source = 'FinMind';
       close = await finMindPrices(stock, date, date)
         .then((quotes) => quotes.get(date))

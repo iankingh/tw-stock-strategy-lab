@@ -119,3 +119,20 @@ test('櫃買 OpenAPI 依民國日期讀取上櫃與債券 ETF 收盤', async t =
   assert.equal(tpexQuotes.get('6488'), 420.5);
   assert.equal(tpexQuotes.has('8069'), false);
 });
+
+test('上櫃股不查證交所專屬端點，非當日略過櫃買最新 OpenAPI 並由 FinMind 補齊', async t => {
+  const { officialCloses } = await import('../../scripts/tracking/close.mjs');
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(String(url));
+    if (url.hostname === 'api.finmindtrade.com') {
+      return Response.json({ msg: 'success', data: [{ date: '2026-11-23', stock_id: '00679B', close: 29.5 }] });
+    }
+    throw new Error('unexpected endpoint: ' + url);
+  });
+  const results = await officialCloses('2026-11-23', ['00679B'], false, false);
+  assert.equal(results.length, 1);
+  assert.equal(results[0][0], '00679B');
+  assert.equal(results[0][1].actual_close, '29.50');
+  assert.equal(urls.some(u => u.includes('twse.com.tw') || u.includes('tpex.org.tw')), false);
+});

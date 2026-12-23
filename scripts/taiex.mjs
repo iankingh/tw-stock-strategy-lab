@@ -27,12 +27,27 @@ export async function loadArchive() {
   return JSON.parse(await readFile(archive, 'utf8'));
 }
 
-async function fetchMonth(month) {
+async function fetchMonth(month, { retries = 3, baseDelayMs = 400 } = {}) {
   const url = new URL('https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST');
   url.search = new URLSearchParams({ date: month.replace('-', '') + '01', response: 'json' });
-  const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
-  if (!response.ok) throw new Error('TWSE HTTP ' + response.status);
-  return parseMonth(await response.json(), month);
+  let payload;
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      if (response.ok) {
+        payload = await response.json();
+        break;
+      }
+      lastError = new Error('TWSE HTTP ' + response.status);
+      if ((response.status !== 429 && response.status < 500) || attempt === retries) throw lastError;
+    } catch (error) {
+      if (error === lastError || attempt === retries) throw error;
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, baseDelayMs * 2 ** attempt));
+  }
+  return parseMonth(payload, month);
 }
 
 export async function updateArchive(start, end, persist = true) {

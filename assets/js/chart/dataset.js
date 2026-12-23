@@ -45,6 +45,7 @@ export function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbS
     isForecast: false
   }));
 
+  const originalFirstClose = historyBars.length === 1 ? historyBars[0].close : null;
   const lastBar = historyBars[historyBars.length - 1];
   if (manualPrice !== undefined) {
     lastBar.close = manualPrice;
@@ -113,9 +114,9 @@ export function enrichCandlesWithIndicatorsAndForecast(rawCandles, maPeriod, bbS
   const allBars = [...historyBars, ...forecastBars];
   computeTechnicalIndicators(allBars, maPeriod, bbStdMult);
 
-  if (historyBars.length === 1 && historyBars[0].isTwseOpenApi && Number.isFinite(historyBars[0].twseChange)) {
+  if (originalFirstClose !== null && historyBars[0].isTwseOpenApi && Number.isFinite(historyBars[0].twseChange)) {
     const firstBar = allBars[0];
-    const delta = computePriceDelta(firstBar.close, firstBar.close - historyBars[0].twseChange);
+    const delta = computePriceDelta(firstBar.close, originalFirstClose - historyBars[0].twseChange);
     if (delta.change !== null && delta.changePct !== null) {
       firstBar.change = delta.change;
       firstBar.changePct = delta.changePct;

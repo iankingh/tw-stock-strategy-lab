@@ -35,7 +35,9 @@ runs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "$attempt" -lt 3 ]; then git pull --rebase origin main; fi
+          if [ "$attempt" -lt 3 ]; then
+            git pull --rebase origin main || { git rebase --abort || true; exit 1; }
+          fi
         done
         exit 1
     - name: 通知 GitHub Pages 重建

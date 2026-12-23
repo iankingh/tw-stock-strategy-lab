@@ -161,3 +161,17 @@ test('loadTrackedStocksConfig 支援 CSV 優先覆寫與缺檔保底退回預設
   assert.equal(loaded.taiex.startDate, '2026-11-28');
   assert.deepEqual(loaded.stocks.map(s => s.code), ['2454', '0050']);
 });
+
+test('escapeCSVCell 中和試算表公式注入字元，同時保留負數與正常數值', async () => {
+  const { escapeCSVCell } = await import('../../shared/tracked-stocks.js');
+  assert.equal(escapeCSVCell(-1.25), '-1.25');
+  assert.equal(escapeCSVCell('-1.25'), '-1.25');
+  assert.equal(escapeCSVCell('+3.50'), '+3.50');
+  assert.equal(escapeCSVCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.equal(escapeCSVCell('+cmd|\' /C calc\'!A0'), "'+cmd|' /C calc'!A0");
+  assert.equal(escapeCSVCell('-1+1'), "'-1+1");
+  assert.equal(escapeCSVCell('@SUM(1+1)'), "'@SUM(1+1)");
+  assert.equal(escapeCSVCell('\t=1+1'), "'\t=1+1");
+  assert.equal(escapeCSVCell('\r=1+1'), "\"'\r=1+1\"");
+  assert.equal(escapeCSVCell('=CMD("a,b")'), "\"'=CMD(\"\"a,b\"\")\"");
+});

@@ -36,7 +36,8 @@ function triggerBlobDownload(blob, filename, doc, urlApi) {
     doc.body.removeChild(anchor);
   }
   if (typeof urlApi.revokeObjectURL === 'function') {
-    urlApi.revokeObjectURL(objectUrl);
+    const timer = setTimeout(() => urlApi.revokeObjectURL(objectUrl), 1000);
+    /** @type {any} */ (timer)?.unref?.();
   }
   return true;
 }

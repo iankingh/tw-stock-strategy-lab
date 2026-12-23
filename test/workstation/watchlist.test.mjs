@@ -143,25 +143,37 @@ test('盤中行情連結隨大盤與個股動態切換至證交所 MIS 對應頁
   assert.equal(app.document.getElementById('watchlist-add-name').placeholder, '自動帶入：台積電');
 });
 
-test('個人自選與 CSV 正式清單可並列，空白 CSV 回到 JSON', async () => {
-  let csv = 'code,name,startDate,endDate\n0050,元大台灣50,,\n2330,台積電,,2026-12-02';
-  const app = workstation({ fetch: async url => ({
-    ok: true, status: 200,
-    text: async () => String(url).endsWith('.csv') ? csv : '{"stocks":["3481"]}'
-  }) });
+test('個人自選與正式清單可並列；JSON 成功時不請求 CSV，JSON 缺檔才退回 CSV', async () => {
+  const requested = [];
+  let jsonOk = true;
+  const csv = 'code,name,startDate,endDate\n0050,元大台灣50,,\n2330,台積電,,2026-12-02';
+  const app = workstation({ fetch: async url => {
+    const target = String(url);
+    requested.push(target);
+    if (target.endsWith('.json')) {
+      return jsonOk
+        ? { ok: true, status: 200, text: async () => '{"stocks":["3481"]}' }
+        : { ok: false, status: 404, text: async () => '' };
+    }
+    return { ok: true, status: 200, text: async () => csv };
+  } });
   app.watchlist.addWatchlistStock('2454');
   app.state.watchlist = app.state.watchlist.filter(item => item.code === '2454');
   await app.dictionary.loadTrackedStocksConfig();
-  assert.deepEqual(Array.from(app.state.officialCodeSet), ['0050', 'TAIEX']);
-  const buttons = app.document.getElementById('preset-buttons-container').innerHTML;
-  assert.match(buttons, /data-stock="0050"/);
-  assert.match(buttons, /data-stock="2454"/);
-  csv = '';
-  await app.dictionary.loadTrackedStocksConfig();
   assert.deepEqual(Array.from(app.state.officialCodeSet), ['3481', 'TAIEX']);
+  assert.equal(requested.some(u => u.endsWith('.csv')), false);
+  const buttons = app.document.getElementById('preset-buttons-container').innerHTML;
+  assert.match(buttons, /data-stock="3481"/);
+  assert.match(buttons, /data-stock="2454"/);
+
+  jsonOk = false;
+  requested.length = 0;
+  await app.dictionary.loadTrackedStocksConfig();
+  assert.deepEqual(Array.from(app.state.officialCodeSet), ['0050', 'TAIEX']);
+  assert.equal(requested.some(u => u.endsWith('.csv')), true);
 });
 
-test('預覽及無效輸入不寫入清單，預設合併保留自訂名稱與排序', () => {
+test('預覽及無效輸入不寫入清單，預設合併保留自訂名稱與排序，取代模式清除舊自訂名稱', () => {
   const storage = createMemoryStorage();
   const app = workstation({ localStorage: storage });
   app.watchlist.addWatchlistStock('0050', '長期觀察');
@@ -177,6 +189,13 @@ test('預覽及無效輸入不寫入清單，預設合併保留自訂名稱與�
   app.watchlist.applyWatchlistImport(preview.entries);
   assert.deepEqual(codes(), [...old, '2454']);
   assert.equal(app.stockInfo.getStockMeta('0050').name, '長期觀察');
+
+  // 取代匯入應清除舊的自訂名稱與搜尋快取
+  app.watchlist.applyWatchlistImport([{ code: '2308', name: '台達電' }], 'replace');
+  assert.deepEqual(codes(), ['2308']);
+  assert.equal(app.state.stockNames['0050'], undefined);
+  assert.equal(app.stockInfo.getStockMeta('0050').name, '元大台灣50');
+  assert.equal(app.stockInfo.resolveStockSearchInput('長期觀察'), null);
 });
 
 test('觀察清單接受含英文字母的特殊代號', () => {

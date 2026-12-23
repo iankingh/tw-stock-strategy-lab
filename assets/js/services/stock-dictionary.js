@@ -19,10 +19,8 @@ export function createDictionary({
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.text();
       };
-      const [json, csv] = await Promise.all([
-        readConfig('./data/tracked-stocks.json'),
-        readConfig('./data/tracked-stocks.csv')
-      ]);
+      const json = await readConfig('./data/tracked-stocks.json').catch(() => null);
+      const csv = json?.trim() ? null : await readConfig('./data/tracked-stocks.csv');
       if (id !== configRequest) return state.officialStocks;
       const config = resolveTrackingConfig(json, csv);
       state.officialStocks = config.stocks;
