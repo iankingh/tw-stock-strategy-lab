@@ -107,7 +107,8 @@ export async function auditDay(day, now, runs, records, journal, targetsForDay =
     }
     const firstEdition = kind === 'path' && day === firstPathDate;
     if (recorded.length === expectedSymbols.length && (firstEdition || missingAtDeadline.length || affected.has(kind === 'path' ? 'forecast' : kind) || await journal.has(day, kind + '-missing'))) {
-      await journal.add(day, kind + '-complete', name, '資料已齊', recorded.sort().at(-1), kind === 'path' ? `已核對 ${recorded.length} 個標的、${recorded.length * 5} 個目標價及首日 CSV。` : '依每月 CSV 的實際取得時間核對。');
+      const timing = missingAtDeadline.length ? '事後補齊。' : '期限內完成。';
+      await journal.add(day, kind + '-complete', name, '資料已齊', recorded.sort().at(-1), timing + (kind === 'path' ? `已核對 ${recorded.length} 個標的、${recorded.length * 5} 個目標價及首日 CSV。` : '依每月 CSV 的實際取得時間核對。'));
     }
   }
 }

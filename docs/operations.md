@@ -93,3 +93,9 @@ node scripts/daily-price-tracking.mjs check-recovery
 ## 部署後核對與回復
 
 依 [GitHub Pages 部署設定](../README.md#部署到-github-pages)發布。Deployments 顯示成功後，開啟工作站，核對首頁、最新盤前預測與異常紀錄。資料缺漏時，依[手動核對與排查](#手動核對與排查)確認受影響日期及標的。若網站程式有問題，維護者可還原該次程式變更後重新部署，並保留同期排程產出的行情檔與日誌。
+
+## 獨立缺漏預警
+
+[行情缺漏預警](../.github/workflows/tracking-monitor.yml) 在台灣時間平日 08:30 檢查單日與五日預測，17:30 檢查收盤價與取得時間。只讀取 main，休市跳過。缺漏會在工作摘要列出標的並讓該次檢查失敗。手動重跑依最近的平日時段核對，也可執行 `node scripts/tracking/monitor.mjs`。
+
+預警不參與寫入佇列。GitHub 排程仍可能延遲，摘要會列出實際檢查時間。月報新增的完成紀錄按原始取得時間標明「期限內完成」或「事後補齊」，不回填舊預測。
