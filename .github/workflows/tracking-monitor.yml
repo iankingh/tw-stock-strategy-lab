@@ -1,0 +1,26 @@
+name: 行情缺漏預警
+on:
+  schedule:
+    - cron: '30 8 * * 1-5'
+      timezone: Asia/Taipei
+    - cron: '30 17 * * 1-5'
+      timezone: Asia/Taipei
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node scripts/tracking/monitor.mjs
+        env:
+          ACTION_SCHEDULE: ${{ github.event.schedule }}

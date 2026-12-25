@@ -68,7 +68,7 @@ test('主排程失聯、跨月晚到與補齊分列，手動成功不會掩蓋�
   await reconcile();
   assert.equal(next.added.length, 2);
   assert.match(next.added.join('\n'), /延遲建立/);
-  assert.match(next.added.join('\n'), /資料已齊/);
+  assert.match(next.added.join('\n'), /資料已齊.*事後補齊/);
   await next.save();
   assert.match(await readFile(join(dir, '2026-11.md'), 'utf8'), /查無排程紀錄/);
 });
