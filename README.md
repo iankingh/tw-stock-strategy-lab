@@ -9,6 +9,12 @@
 
 [工作站操作指南](docs/guides/workstation.md) · [文件索引](docs/README.md) · [專案協作指引](AGENTS.md)
 
+![工作站顯示加權指數日 K、均線、MACD 與右側情境分析](docs/images/workstation.png)
+
+畫面使用儲存庫內截至 2026-12-24 的歷史資料。選擇「大盤」或觀察清單內的個股，再點選 K 棒查看該交易日的指標。
+
+[工作站架構與發布流程圖](docs/architecture/flow.md) · [版本紀錄](docs/decisions.md) · [正式發布](https://github.com/iankingh/tw-stock-strategy-lab/releases/tag/v1.0.0)
+
 ## 快速啟動與部署
 
 ### 本機執行

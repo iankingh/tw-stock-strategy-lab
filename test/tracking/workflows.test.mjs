@@ -1,7 +1,7 @@
 import { slots, scheduledMode } from '../../scripts/tracking/slots.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { parse as parseYaml } from 'yaml';
 import { standbyTask, waitForCollection } from '../../scripts/daily-price-tracking.mjs';
 import { taipeiClock } from '../../shared/trading-calendar.js';
@@ -91,4 +91,18 @@ test('行情與稽核共用發布步驟，驗證模式不提交，推送後才�
   assert.match(save.run, /git rebase --abort \|\| true/);
   assert.match(pages.if, /steps.save.outputs.changed == 'true'/);
   assert.equal(pages['continue-on-error'], true);
+});
+
+test('外部 Actions 固定到完整提交，本機工作流程沿用相對路徑', async () => {
+  const dir = new URL('../../.github/workflows/', import.meta.url);
+  for (const file of await readdir(dir)) {
+    if (!/\.ya?ml$/.test(file)) continue;
+    const workflow = parseYaml(await readFile(new URL(file, dir), 'utf8'));
+    for (const job of Object.values(workflow.jobs)) {
+      for (const { uses } of [job, ...(job.steps ?? [])]) {
+        if (!uses || uses.startsWith('./')) continue;
+        assert.match(uses, /@[0-9a-f]{40}$/, file + ' 應固定版本：' + uses);
+      }
+    }
+  }
 });
