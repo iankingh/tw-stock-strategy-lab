@@ -1,0 +1,146 @@
+{
+  "2330": {
+    "stock_id": "2330",
+    "trade_date": "2026-12-30",
+    "history_through": "2026-12-29",
+    "model_version": "workstation-ma20-v2",
+    "daily_model_version": "workstation-ma20-v2",
+    "direction": "跌",
+    "targets": [
+      {
+        "date": "2026-12-30",
+        "close": 2132.39,
+        "method": "scenario"
+      },
+      {
+        "date": "2026-12-31",
+        "close": 2124.93,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-04",
+        "close": 2117.78,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-05",
+        "close": 2111.08,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-06",
+        "close": 2104.96,
+        "method": "scenario"
+      }
+    ],
+    "generated_at": "2026-12-30 06:00:33"
+  },
+  "3231": {
+    "stock_id": "3231",
+    "trade_date": "2026-12-30",
+    "history_through": "2026-12-29",
+    "model_version": "workstation-ma20-v2",
+    "daily_model_version": "workstation-ma20-v2",
+    "direction": "跌",
+    "targets": [
+      {
+        "date": "2026-12-30",
+        "close": 150.46,
+        "method": "scenario"
+      },
+      {
+        "date": "2026-12-31",
+        "close": 149.94,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-04",
+        "close": 149.43,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-05",
+        "close": 148.96,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-06",
+        "close": 148.53,
+        "method": "scenario"
+      }
+    ],
+    "generated_at": "2026-12-30 06:00:33"
+  },
+  "3481": {
+    "stock_id": "3481",
+    "trade_date": "2026-12-30",
+    "history_through": "2026-12-29",
+    "model_version": "workstation-ma20-v2",
+    "daily_model_version": "workstation-ma20-v2",
+    "direction": "漲",
+    "targets": [
+      {
+        "date": "2026-12-30",
+        "close": 31.19,
+        "method": "scenario"
+      },
+      {
+        "date": "2026-12-31",
+        "close": 31.33,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-04",
+        "close": 31.47,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-05",
+        "close": 31.6,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-06",
+        "close": 31.71,
+        "method": "scenario"
+      }
+    ],
+    "generated_at": "2026-12-30 06:00:33"
+  },
+  "TAIEX": {
+    "stock_id": "TAIEX",
+    "trade_date": "2026-12-30",
+    "history_through": "2026-12-29",
+    "model_version": "workstation-ma20-v2",
+    "daily_model_version": "workstation-ma20-v2",
+    "direction": "跌",
+    "targets": [
+      {
+        "date": "2026-12-30",
+        "close": 38636.49,
+        "method": "scenario"
+      },
+      {
+        "date": "2026-12-31",
+        "close": 38501.34,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-04",
+        "close": 38371.75,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-05",
+        "close": 38250.36,
+        "method": "scenario"
+      },
+      {
+        "date": "2027-01-06",
+        "close": 38139.64,
+        "method": "scenario"
+      }
+    ],
+    "generated_at": "2026-12-30 06:00:33"
+  }
+}
